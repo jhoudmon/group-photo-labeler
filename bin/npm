@@ -7,5 +7,5 @@ if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
     docker build -q -t "$IMAGE" docker/ >/dev/null
 fi
 TTY=""; [ -t 0 ] && TTY="--tty --interactive"
-PORTS=""; [ "$1 $2" = "run dev" ] || [ "$1 $2" = "run preview" ] && PORTS="-p 5173:5173"
+PORTS=""; [ "$1 $2" = "run dev" ] || [ "$1 $2" = "run preview" ] && PORTS="-p 5174:5174"
 exec docker run --rm $TTY $PORTS -u "$(id -u):$(id -g)" --volume "$PWD":/app --workdir /app "$IMAGE" npm "$@"

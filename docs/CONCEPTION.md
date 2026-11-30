@@ -14,10 +14,12 @@ Outil pour nommer les personnes d'une photo de groupe (jusqu'à 200 personnes, p
 * **Photo** : titre, date du cliché (jour, mois ou année ; la date de l'appareil est reprise si aucune n'est saisie ; une approximation « vers 1950 » va dans le titre), lieu en trois champs (lieu précis, ville, pays).
 * **Visage** : zone, numéro, rang, nom, lien facultatif (fiche GeneWeb par exemple).
 * **Numéros gardés dans la photo** : un visage ajouté prend le numéro libre suivant ; « Renuméroter » remet l'ordre par rangs (de haut en bas, de gauche à droite), à la demande, après un aperçu des rangs (un fil coloré par rang, un rang mis en avant à la fois, correction d'un visage mal classé vers le rang voisin, avertissement sur les numéros déjà communiqués). Si un autre logiciel a effacé les numéros, l'outil renumérote par rangs à la réouverture.
-* **Saisie** : un clic pose un cadre à la taille moyenne des visages ; Maj + glisser trace un cadre ; glisser déplace la photo. Entrée valide le nom et passe au visage suivant sans nom ; Tab passe ; Échap ferme. Les noms et liens déjà saisis sont proposés (retenus dans le navigateur).
-* **Zoom** : molette ou pincement centré sur le pointeur, double-clic, −/+/Ajuster, aperçu de la photo entière cliquable ; clic dans la liste = centrer sur le visage. Selon le zoom : cadres fins (orange sans nom), puis numéros, puis noms.
+* **Saisie** : un clic sur un endroit libre pose un cadre à la taille moyenne des visages (8 % du petit côté s'il n'y en a pas) ; Maj + glisser trace un cadre ; glisser déplace la photo (même en partant d'un visage, sauf le visage choisi, qui se déplace ; ses coins le redimensionnent). Entrée valide le nom et passe au visage suivant sans nom (vue recentrée) ; Tab dans un nom vide passe au suivant, sinon va au champ du lien ; Échap ferme en gardant ce qui est tapé. Les noms et liens déjà saisis sont proposés (retenus dans le navigateur dès qu'un nom est validé ; ↑ ↓ pour choisir).
+* **Date de l'appareil** : sans date saisie, le champ est prérempli avec celle de l'appareil, sans marquer la photo comme modifiée ; elle n'est écrite que si l'on enregistre pour une autre raison.
+* **Zoom** : molette ou pincement centré sur le pointeur, double-clic, −/+/Ajuster, aperçu de la photo entière cliquable ; clic dans la liste = centrer sur le visage.
+* **Affichage** (bouton près du zoom, choix retenu d'une photo à l'autre) : « Aucun » (photo nue), « Cadres » (par défaut ; orange pour un visage sans nom), « Numéros », « Noms » (les noms seulement quand les visages sont assez grands pour être lus, les numéros sinon). Au survol d'un visage sur la photo, ou de son nom dans la liste, son cadre, son numéro et son nom apparaissent, quelle que soit la position ; de même pour le visage choisi.
 * **Liste** filtrable (tous, sans nom) et recherche par nom ou numéro.
-* **Ajouter les visages d'une autre photo** (celle rendue par faceDetector, mêmes dimensions) : les visages existants restent, seuls ceux qui ne chevauchent aucun cadre sont ajoutés, avec les numéros libres suivants.
+* **Ajouter les visages d'une autre photo** (celle rendue par faceDetector, mêmes dimensions) : les visages existants restent ; un visage de l'autre photo qui recouvre un cadre existant à 30 % ou plus est déjà là, les autres sont ajoutés avec les numéros libres suivants (dans l'ordre de leurs numéros).
 * **Enregistrer** remplace le fichier ouvert (Chrome, Edge) ; **Enregistrer une copie** partout.
 * **Exports** (JPEG, pleine résolution, avec les métadonnées) : photo numérotée ; photo légendée (titre, lieu, date, puis les noms rang par rang, « ? » pour un visage sans nom ; zones recalculées pour la bande de légende). Noms : `<original>-numerotee.jpg`, `<original>-legendee.jpg`.
 * **Téléphone** : consultation (toucher un visage : numéro, nom, rang, « Ouvrir la fiche ») et corrections ponctuelles ; appui long pour ajouter un visage. Le travail en série se fait sur ordinateur.
@@ -40,19 +42,24 @@ Outil pour nommer les personnes d'une photo de groupe (jusqu'à 200 personnes, p
 
 ## Technique
 
-* Vite + TypeScript + Vue 3, compilé en un seul `index.html` ; ni Bootstrap, ni panzoom, ni file-saver (zoom écrit pour l'outil, téléchargement natif).
+* Vite + TypeScript + Vue 3, compilé en un seul `index.html` ; ni Bootstrap, ni panzoom, ni file-saver (zoom écrit pour l'outil, téléchargement natif). TypeScript 5 (vue-tsc ne fonctionne pas encore avec TypeScript 7).
+* `src/domain/` : orientation, date du cliché, numérotation par rangs (même calcul que faceDetector), fusion, noms déjà saisis ; `src/state/session.ts` : la photo ouverte, dans le repère de l'image affichée ; `src/io/files.ts` : ouverture et enregistrement ; `src/ui/` : écrans.
 * `src/metadata/` : lecture et écriture (JPEG, PNG, XMP, EXIF en lecture seule) ; `readPhoto()`, `writePhoto()`.
 * Tests (Vitest) sur des photos synthétiques (`tests/fixtures/make-fixtures.sh` ; aucune photo réelle dans le dépôt) ; chaque fichier écrit est relu par **exiftool**, contrôle indépendant de notre propre lecture.
-* Développement dans Docker (`bin/npm`, image `docker/Dockerfile` : Node et exiftool) : `bin/npm install`, `bin/npm test`, `bin/npm run type-check`.
+* Développement dans Docker (`bin/npm`, image `docker/Dockerfile` : Node et exiftool) : `bin/npm install`, `bin/npm test`, `bin/npm run type-check`, `bin/npm run dev` (http://localhost:5174, le port 5173 étant celui de ninapsy).
 
 ## Réalisation
 
-1. Lecture et écriture des métadonnées — **fait** (branche `feat/lot1-metadonnees`).
-2. Visionneuse : zoom, aperçu, saisie en série, liste, ajout et tracé, fusion avec une autre photo.
+1. Lecture et écriture des métadonnées — **fait**.
+2. Visionneuse : zoom, aperçu, saisie en série, liste, ajout et tracé, fusion avec une autre photo — **fait** (branche `feat/lot2-visionneuse`) ; essayé dans Chrome sur une photo de 200 visages, sauf « Enregistrer » (remplacement du fichier), à essayer à la main.
 3. Renuméroter et aperçu des rangs (essai sur de vraies photos ; en réserve : tracer soi-même la ligne d'un rang).
 4. Exports.
 5. Téléphone.
 6. Fichier unique ; puis, à la reprise de faceDetector, sa sortie en XMP et la publication de l'outil derrière sa connexion.
+
+## Évolutions envisagées
+
+* **Noms déjà saisis** : ils sont gardés dans le stockage local du navigateur (`localStorage`, clé `photos-de-groupe.noms`, 2 000 noms au plus), propres à chaque navigateur et à chaque profil, et la version en ligne a sa propre liste. Prévoir de les vider, d'oublier une proposition (faute de frappe) et de les transférer (export et import d'un fichier). Seuil de 30 % pour « Ajouter les visages d'une autre photo » et position d'affichage par défaut : à revoir à l'usage.
 
 ## Comportement des autres logiciels
 

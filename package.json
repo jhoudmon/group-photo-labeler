@@ -4,24 +4,23 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host",
+    "dev": "vite",
     "build": "vite build",
     "preview": "vite preview --host",
     "test": "vitest run",
-    "type-check": "tsc --noEmit"
+    "type-check": "vue-tsc --noEmit"
   },
   "devDependencies": {
     "@types/jsdom": "30.0.0",
     "@types/node": "26.6.11",
+    "@vitejs/plugin-vue": "6.0.11",
     "jsdom": "31.0.1",
-    "typescript": "7.0.2",
+    "typescript": "5.9.3",
     "vite": "8.4.0",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "vue-tsc": "3.3.14"
   },
   "dependencies": {
-    "bootstrap": "^5.3.3",
-    "bootstrap-icons": "^1.11.3",
-    "file-saver": "^2.0.5",
-    "panzoom": "^9.4.3"
+    "vue": "3.5.46"
   }
 }

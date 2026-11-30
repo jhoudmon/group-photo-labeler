@@ -1,0 +1,144 @@
+<script setup lang="ts">
+// Panneau de droite : titre, date et lieu de la photo, puis la liste des visages (recherche, filtre « sans nom »)
+import { computed, ref } from 'vue';
+import { changed, dateValue, session } from '../state/session';
+import { normalize } from '../domain/names';
+
+defineProps<{ selectedId?: number }>();
+const emit = defineEmits<{ pick: [id: number]; hover: [id: number | undefined] }>();
+
+const search = ref('');
+const onlyUnnamed = ref(false);
+
+const sorted = computed(() => [...session.faces].sort((a, b) => a.number - b.number));
+const unnamedCount = computed(() => session.faces.filter(f => !f.name).length);
+
+const listed = computed(() => {
+    const q = normalize(search.value);
+    return sorted.value.filter(face => {
+        if (onlyUnnamed.value && face.name) {
+            return false;
+        }
+        if (!q) {
+            return true;
+        }
+        return String(face.number) === q || normalize(face.name).includes(q);
+    });
+});
+
+const dateError = computed(() => {
+    const value = dateValue();
+    return value.ok ? '' : value.message;
+});
+</script>
+
+<template>
+  <aside class="panel">
+    <section class="photo">
+      <h2>La photo</h2>
+      <div class="field">
+        <label for="titre">Titre</label>
+        <input id="titre" v-model="session.title" type="text" @input="changed">
+      </div>
+      <div class="field">
+        <label for="date">Date du cliché</label>
+        <input
+          id="date" v-model="session.dateInput" type="text" inputmode="numeric" :aria-invalid="!!dateError"
+          aria-describedby="date-aide" @input="changed"
+        >
+        <span id="date-aide" class="help" :class="{ error: dateError }">
+          {{ dateError || 'Jour, mois ou année : 12/06/1987, 06/1987 ou 1987' }}
+        </span>
+      </div>
+      <div class="field">
+        <label for="lieu">Lieu précis</label>
+        <input id="lieu" v-model="session.location.sublocation" type="text" @input="changed">
+      </div>
+      <div class="pair">
+        <div class="field">
+          <label for="ville">Ville</label>
+          <input id="ville" v-model="session.location.city" type="text" @input="changed">
+        </div>
+        <div class="field small">
+          <label for="pays">Pays</label>
+          <input id="pays" v-model="session.location.country" type="text" @input="changed">
+        </div>
+      </div>
+    </section>
+
+    <section class="faces">
+      <div class="faces-head">
+        <h2>Visages · {{ session.faces.length }}</h2>
+        <span v-if="unnamedCount > 0" class="count">{{ unnamedCount }} sans nom</span>
+      </div>
+      <label for="cherche" class="hidden">Rechercher un nom ou un numéro</label>
+      <input id="cherche" v-model="search" type="search" placeholder="Rechercher un nom ou un numéro">
+      <div class="filter" role="group" aria-label="Filtre">
+        <button type="button" :aria-pressed="!onlyUnnamed" @click="onlyUnnamed = false">Tous · {{ session.faces.length }}</button>
+        <button type="button" :aria-pressed="onlyUnnamed" @click="onlyUnnamed = true">Sans nom · {{ unnamedCount }}</button>
+      </div>
+      <ul class="list">
+        <li v-for="face in listed" :key="face.id">
+          <button
+            type="button" :class="{ on: face.id === selectedId }" @click="emit('pick', face.id)"
+            @pointerenter="emit('hover', face.id)" @pointerleave="emit('hover', undefined)"
+            @focus="emit('hover', face.id)" @blur="emit('hover', undefined)"
+          >
+            <span class="badge">{{ face.number }}</span>
+            <span class="name" :class="{ unnamed: !face.name }">{{ face.name || 'Sans nom' }}</span>
+            <svg v-if="face.link" role="img" aria-label="Avec lien" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="link"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" /></svg>
+          </button>
+        </li>
+        <li v-if="session.faces.length === 0" class="empty">
+          Aucun visage. Cliquez sur un visage de la photo pour l’ajouter.
+        </li>
+        <li v-else-if="listed.length === 0" class="empty">Aucun visage ne correspond.</li>
+      </ul>
+    </section>
+  </aside>
+</template>
+
+<style scoped>
+.panel {
+  box-sizing: border-box; height: 100%; overflow-y: auto; background: var(--surface); border-left: 1px solid var(--line);
+  padding: 24px; display: flex; flex-direction: column; gap: 28px;
+}
+section { display: flex; flex-direction: column; gap: 12px; }
+h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.field { display: flex; flex-direction: column; gap: 6px; flex: 3 1 0; min-width: 0; }
+.field.small { flex: 2 1 0; }
+.pair { display: flex; gap: 10px; }
+label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+input {
+  height: 40px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px;
+  font: inherit; font-size: 14px; color: var(--ink); background: var(--surface); min-width: 0;
+}
+input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+input[aria-invalid='true'] { border-color: var(--danger); }
+.help { font-size: 12px; color: var(--muted); }
+.help.error { color: var(--danger); }
+.faces-head { display: flex; align-items: baseline; justify-content: space-between; }
+.count { font-size: 13px; color: var(--unnamed-ink); }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.filter { display: flex; gap: 4px; background: var(--surface-2); border-radius: 8px; padding: 3px; }
+.filter button {
+  flex: 1 1 0; height: 36px; border: 0; border-radius: 6px; background: transparent; font: inherit; font-size: 13px;
+  color: var(--ink-2); cursor: pointer;
+}
+.filter button[aria-pressed='true'] { background: var(--surface); font-weight: 600; color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.list button {
+  display: flex; align-items: center; gap: 12px; min-height: 44px; width: 100%; padding: 0 10px; border: 0;
+  border-radius: 8px; background: transparent; text-align: left; font: inherit; cursor: pointer; color: var(--ink);
+}
+.list button:hover { background: var(--surface-2); }
+.list button.on { background: var(--selected-soft); box-shadow: inset 3px 0 0 var(--selected); }
+.badge {
+  flex: 0 0 auto; min-width: 26px; height: 26px; padding: 0 4px; box-sizing: border-box; border-radius: 13px;
+  display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; background: var(--surface-2);
+}
+.name { flex: 1 1 auto; font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name.unnamed { color: var(--unnamed-ink); font-style: italic; }
+.link { color: var(--accent); flex: 0 0 auto; }
+.empty { font-size: 14px; color: var(--muted); padding: 8px 10px; }
+</style>

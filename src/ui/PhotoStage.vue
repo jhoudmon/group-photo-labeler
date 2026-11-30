@@ -1,0 +1,446 @@
+<script setup lang="ts">
+// La photo et ses visages : zoom (molette, pincement, double-clic, boutons), déplacement (glisser),
+// ajout d'un visage (clic sur un endroit libre, ou Maj + glisser pour tracer son cadre),
+// déplacement et redimensionnement du visage choisi, saisie de son nom
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { addFace, moveFace, nextUnnamed, removeFace, session, updateFace, type EditFace } from '../state/session';
+import type { ViewportControl } from './viewport';
+import FaceEditor from './FaceEditor.vue';
+import MiniMap from './MiniMap.vue';
+import { DISPLAY_MODES, displayMode } from './display';
+
+/** hoverId : visage survolé dans la liste de droite */
+const props = defineProps<{ viewport: ViewportControl; selectedId?: number; hoverId?: number }>();
+const emit = defineEmits<{ select: [id: number | undefined] }>();
+
+const frame = ref<HTMLDivElement>();
+const view = props.viewport.view;
+const editor = ref<InstanceType<typeof FaceEditor>>();
+
+/** Hauteur à l'écran d'un visage, en pixels : cadre fin en dessous ; noms (position « Noms ») à partir de */
+const THIN_BELOW = 16;
+const NAME_FROM = 30;
+const CLICK_TOLERANCE = 5;
+
+/** Visage survolé sur la photo */
+const hovered = ref<number>();
+
+const selected = computed(() => session.faces.find(f => f.id === props.selectedId));
+
+function screenRect(face: EditFace) {
+    const w = face.area.w * view.imageWidth * view.scale;
+    const h = face.area.h * view.imageHeight * view.scale;
+    return {
+        left: (face.area.x * view.imageWidth) * view.scale + view.x - w / 2,
+        top: (face.area.y * view.imageHeight) * view.scale + view.y - h / 2,
+        width: w,
+        height: h,
+    };
+}
+
+const shownFaces = computed(() => session.faces
+    .map(face => ({ face, rect: screenRect(face) }))
+    .filter(({ rect }) => rect.left + rect.width > -40 && rect.top + rect.height > -40
+        && rect.left < view.frameWidth + 40 && rect.top < view.frameHeight + 40)
+    .map(({ face, rect }) => {
+        const isSelected = face.id === props.selectedId;
+        const highlighted = isSelected || face.id === hovered.value || face.id === props.hoverId;
+        const mode = displayMode.value;
+        return {
+            face,
+            isSelected,
+            highlighted,
+            hidden: mode === 'none' && !highlighted,
+            thin: !highlighted && rect.height < THIN_BELOW,
+            showNumber: highlighted || mode === 'numbers' || mode === 'names',
+            showName: highlighted || (mode === 'names' && rect.height >= NAME_FROM),
+            style: { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` },
+        };
+    }));
+
+const imageStyle = computed(() => ({
+    width: `${view.imageWidth}px`,
+    height: `${view.imageHeight}px`,
+    transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+}));
+
+const zoomPercent = computed(() => `${Math.round(view.scale * 100)} %`);
+
+const editorStyle = computed(() => {
+    if (!selected.value) {
+        return {};
+    }
+    const rect = screenRect(selected.value);
+    const width = 320;
+    const room = view.frameWidth - (rect.left + rect.width) - 16;
+    let left = room >= width + 12 ? rect.left + rect.width + 14 : rect.left - width - 14;
+    left = Math.min(view.frameWidth - width - 8, Math.max(8, left));
+    const top = Math.min(Math.max(8, view.frameHeight - 330), Math.max(8, rect.top - 20));
+    return { left: `${left}px`, top: `${top}px` };
+});
+
+// ---------- gestes ----------
+
+type Gesture =
+    | { kind: 'pan'; startX: number; startY: number; lastX: number; lastY: number; moved: boolean; face?: EditFace }
+    | { kind: 'draw'; startX: number; startY: number; x: number; y: number }
+    | { kind: 'move'; face: EditFace; startX: number; startY: number; area: EditFace['area']; moved: boolean }
+    | { kind: 'resize'; face: EditFace; corner: string; area: EditFace['area'] }
+    | { kind: 'pinch'; distance: number; midX: number; midY: number };
+
+const pointers = new Map<number, { x: number; y: number }>();
+const gesture = ref<Gesture>();
+let pendingClick = 0;
+
+function local(event: PointerEvent | MouseEvent | WheelEvent) {
+    const box = frame.value!.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+}
+
+function pinchState() {
+    const [a, b] = [...pointers.values()];
+    return { distance: Math.hypot(a.x - b.x, a.y - b.y), midX: (a.x + b.x) / 2, midY: (a.y + b.y) / 2 };
+}
+
+function onPointerDown(event: PointerEvent, face?: EditFace, corner?: string) {
+    if (event.button !== 0 && event.pointerType === 'mouse') {
+        return;
+    }
+    frame.value!.setPointerCapture(event.pointerId);
+    const p = local(event);
+    pointers.set(event.pointerId, p);
+    if (pointers.size === 2) {
+        gesture.value = { kind: 'pinch', ...pinchState() };
+        return;
+    }
+    if (corner && face) {
+        gesture.value = { kind: 'resize', face, corner, area: { ...face.area } };
+    } else if (event.shiftKey) {
+        gesture.value = { kind: 'draw', startX: p.x, startY: p.y, x: p.x, y: p.y };
+    } else if (face && face.id === props.selectedId) {
+        gesture.value = { kind: 'move', face, startX: p.x, startY: p.y, area: { ...face.area }, moved: false };
+    } else {
+        gesture.value = { kind: 'pan', startX: p.x, startY: p.y, lastX: p.x, lastY: p.y, moved: false, face };
+    }
+}
+
+function onPointerMove(event: PointerEvent) {
+    if (!pointers.has(event.pointerId)) {
+        return;
+    }
+    const p = local(event);
+    pointers.set(event.pointerId, p);
+    const g = gesture.value;
+    if (!g) {
+        return;
+    }
+    const perPixelX = 1 / (view.imageWidth * view.scale);
+    const perPixelY = 1 / (view.imageHeight * view.scale);
+    if (g.kind === 'pinch' && pointers.size === 2) {
+        const now = pinchState();
+        props.viewport.panBy(now.midX - g.midX, now.midY - g.midY);
+        props.viewport.zoomAt(now.midX, now.midY, now.distance / g.distance);
+        Object.assign(g, now);
+    } else if (g.kind === 'pan') {
+        if (!g.moved && Math.hypot(p.x - g.startX, p.y - g.startY) < CLICK_TOLERANCE) {
+            return;
+        }
+        g.moved = true;
+        props.viewport.panBy(p.x - g.lastX, p.y - g.lastY);
+        g.lastX = p.x;
+        g.lastY = p.y;
+    } else if (g.kind === 'draw') {
+        g.x = p.x;
+        g.y = p.y;
+    } else if (g.kind === 'move') {
+        if (!g.moved && Math.hypot(p.x - g.startX, p.y - g.startY) < CLICK_TOLERANCE) {
+            return;
+        }
+        g.moved = true;
+        moveFace(g.face, { ...g.area, x: g.area.x + (p.x - g.startX) * perPixelX, y: g.area.y + (p.y - g.startY) * perPixelY });
+    } else if (g.kind === 'resize') {
+        const point = props.viewport.toImage(p.x, p.y);
+        const a = g.area;
+        const fixedX = g.corner.includes('w') ? a.x + a.w / 2 : a.x - a.w / 2;
+        const fixedY = g.corner.includes('n') ? a.y + a.h / 2 : a.y - a.h / 2;
+        const minW = 8 * perPixelX;
+        const minH = 8 * perPixelY;
+        const w = Math.max(minW, Math.abs(point.x - fixedX));
+        const h = Math.max(minH, Math.abs(point.y - fixedY));
+        const x = g.corner.includes('w') ? fixedX - w / 2 : fixedX + w / 2;
+        const y = g.corner.includes('n') ? fixedY - h / 2 : fixedY + h / 2;
+        moveFace(g.face, { x, y, w, h });
+    }
+}
+
+function onPointerUp(event: PointerEvent) {
+    const p = local(event);
+    pointers.delete(event.pointerId);
+    const g = gesture.value;
+    if (g?.kind === 'pinch') {
+        // Le doigt restant ne doit ni ajouter un visage ni déplacer brusquement la photo
+        gesture.value = pointers.size === 1
+            ? { kind: 'pan', startX: 0, startY: 0, lastX: [...pointers.values()][0].x, lastY: [...pointers.values()][0].y, moved: true }
+            : undefined;
+        return;
+    }
+    gesture.value = undefined;
+    if (!g) {
+        return;
+    }
+    if (g.kind === 'pan' && !g.moved) {
+        if (g.face) {
+            choose(g.face);
+        } else {
+            clickOnPhoto(p.x, p.y);
+        }
+    } else if (g.kind === 'move' && !g.moved) {
+        choose(g.face);
+    } else if (g.kind === 'draw') {
+        const w = Math.abs(g.x - g.startX);
+        const h = Math.abs(g.y - g.startY);
+        if (w >= 8 && h >= 8) {
+            const center = props.viewport.toImage((g.x + g.startX) / 2, (g.y + g.startY) / 2);
+            if (inside(center)) {
+                const face = addFace(center, { w: w / (view.imageWidth * view.scale), h: h / (view.imageHeight * view.scale) });
+                emit('select', face.id);
+            }
+        }
+    }
+}
+
+function inside(point: { x: number; y: number }) {
+    return point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1;
+}
+
+/** Clic sur un endroit libre : ferme la saisie en cours, sinon ajoute un visage (après le délai d'un double-clic) */
+function clickOnPhoto(x: number, y: number) {
+    if (selected.value) {
+        closeEditor();
+        return;
+    }
+    const point = props.viewport.toImage(x, y);
+    if (!inside(point)) {
+        return;
+    }
+    window.clearTimeout(pendingClick);
+    pendingClick = window.setTimeout(() => {
+        const face = addFace(point);
+        emit('select', face.id);
+    }, 260);
+}
+
+function onDoubleClick(event: MouseEvent) {
+    window.clearTimeout(pendingClick);
+    const p = local(event);
+    props.viewport.zoomAt(p.x, p.y, 2);
+}
+
+function onWheel(event: WheelEvent) {
+    const p = local(event);
+    const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+    props.viewport.zoomAt(p.x, p.y, Math.exp(-delta * 0.0015));
+}
+
+const drawingStyle = computed(() => {
+    const g = gesture.value;
+    if (g?.kind !== 'draw') {
+        return undefined;
+    }
+    return {
+        left: `${Math.min(g.x, g.startX)}px`,
+        top: `${Math.min(g.y, g.startY)}px`,
+        width: `${Math.abs(g.x - g.startX)}px`,
+        height: `${Math.abs(g.y - g.startY)}px`,
+    };
+});
+
+// ---------- saisie ----------
+
+function applyEditor() {
+    const face = selected.value;
+    const current = editor.value?.current();
+    if (face && current) {
+        updateFace(face, current.name, current.link);
+    }
+}
+
+function choose(face: EditFace) {
+    if (face.id === props.selectedId) {
+        return;
+    }
+    applyEditor();
+    emit('select', face.id);
+}
+
+function closeEditor() {
+    applyEditor();
+    emit('select', undefined);
+}
+
+function goTo(face: EditFace | undefined) {
+    emit('select', face?.id);
+    if (face) {
+        props.viewport.centerOn(face.area.x, face.area.y, face.area.h);
+    }
+}
+
+function onNext(name: string, link: string) {
+    const face = selected.value;
+    if (!face) {
+        return;
+    }
+    updateFace(face, name, link);
+    goTo(nextUnnamed(face));
+}
+
+function onSkip() {
+    goTo(nextUnnamed(selected.value));
+}
+
+function onClose(name: string, link: string) {
+    if (selected.value) {
+        updateFace(selected.value, name, link);
+    }
+    emit('select', undefined);
+}
+
+function onRemove() {
+    if (selected.value) {
+        removeFace(selected.value);
+    }
+    emit('select', undefined);
+}
+
+// ---------- taille du cadre ----------
+
+let observer: ResizeObserver | undefined;
+onMounted(() => {
+    observer = new ResizeObserver(() => {
+        const box = frame.value!.getBoundingClientRect();
+        props.viewport.resize(box.width, box.height, session.width, session.height);
+    });
+    observer.observe(frame.value!);
+});
+onBeforeUnmount(() => {
+    observer?.disconnect();
+    window.clearTimeout(pendingClick);
+});
+
+defineExpose({ applyEditor });
+</script>
+
+<template>
+  <div
+    ref="frame" class="stage" :class="{ panning: gesture?.kind === 'pan' && gesture.moved }"
+    @pointerdown="onPointerDown($event)" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerUp"
+    @wheel.prevent="onWheel" @dblclick="onDoubleClick"
+  >
+    <img class="photo" :src="session.url" alt="" draggable="false" :style="imageStyle">
+
+    <div
+      v-for="item in shownFaces" :key="item.face.id" class="face"
+      :class="{ unnamed: !item.face.name, selected: item.isSelected, highlighted: item.highlighted, hidden: item.hidden, thin: item.thin }"
+      :style="item.style"
+      @pointerdown.stop="onPointerDown($event, item.face)"
+      @pointerenter="hovered = item.face.id" @pointerleave="hovered === item.face.id && (hovered = undefined)"
+    >
+      <span v-if="item.showNumber" class="badge">{{ item.face.number }}</span>
+      <span v-if="item.showName" class="chip">{{ item.face.name || '?' }}</span>
+      <template v-if="item.isSelected">
+        <span
+          v-for="corner in ['ne', 'sw', 'se']" :key="corner" class="handle" :class="corner"
+          @pointerdown.stop="onPointerDown($event, item.face, corner)"
+        />
+      </template>
+    </div>
+
+    <div v-if="drawingStyle" class="drawing" :style="drawingStyle" />
+
+    <FaceEditor
+      v-if="selected" ref="editor" :face="selected" :style="editorStyle"
+      @next="onNext" @skip="onSkip" @close="onClose" @remove="onRemove"
+    />
+
+    <div class="zoom" @pointerdown.stop @dblclick.stop>
+      <button type="button" aria-label="Réduire le zoom" @click="viewport.zoomBy(1 / 1.6)">−</button>
+      <span class="level">{{ zoomPercent }}</span>
+      <button type="button" class="text" @click="viewport.fit()">Ajuster</button>
+      <button type="button" aria-label="Augmenter le zoom" @click="viewport.zoomBy(1.6)">+</button>
+      <span class="separator" aria-hidden="true" />
+      <div class="modes" role="group" aria-label="Afficher sur la photo">
+        <button
+          v-for="m in DISPLAY_MODES" :key="m.value" type="button" class="text" :aria-pressed="displayMode === m.value"
+          @click="displayMode = m.value"
+        >
+          {{ m.label }}
+        </button>
+      </div>
+    </div>
+    <div class="hint" @pointerdown.stop>
+      <strong>Glisser</strong> : déplacer · <strong>Clic</strong> : ajouter un visage · <strong>Maj + glisser</strong> : tracer un cadre
+    </div>
+    <MiniMap :viewport="viewport" />
+  </div>
+</template>
+
+<style scoped>
+.stage {
+  position: relative; overflow: hidden; background: var(--stage); touch-action: none; user-select: none;
+  cursor: grab; height: 100%;
+}
+.stage.panning { cursor: grabbing; }
+.photo {
+  position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35); pointer-events: none;
+}
+.face {
+  position: absolute; box-sizing: border-box; border: 2px solid rgba(255, 255, 255, 0.92); border-radius: 4px;
+  cursor: pointer;
+}
+.face.thin { border-width: 1px; border-radius: 2px; }
+.face.hidden, .face.hidden.unnamed { border-color: transparent; }
+.face.highlighted:not(.selected) { border-width: 3px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); z-index: 1; }
+.face.unnamed { border-color: var(--unnamed); }
+.face.selected { border: 3px solid var(--selected); cursor: move; z-index: 2; }
+.badge {
+  position: absolute; left: -12px; top: -12px; min-width: 24px; height: 24px; padding: 0 5px; box-sizing: border-box;
+  border-radius: 12px; display: flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 700; background: #fff; color: var(--ink); pointer-events: none;
+}
+.face.unnamed .badge { background: var(--unnamed-soft); color: var(--unnamed-ink); }
+.face.selected .badge { background: var(--selected); color: var(--ink); }
+.chip {
+  position: absolute; left: 50%; top: calc(100% + 5px); transform: translateX(-50%); white-space: nowrap;
+  font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 4px;
+  background: rgba(20, 18, 16, 0.8); color: #fff; pointer-events: none;
+}
+.face.unnamed .chip { background: var(--unnamed-soft); color: var(--unnamed-ink); }
+.handle {
+  position: absolute; width: 14px; height: 14px; box-sizing: border-box; background: #fff; border: 2px solid var(--selected);
+  border-radius: 3px; touch-action: none;
+}
+.handle.ne { right: -8px; top: -8px; cursor: nesw-resize; }
+.handle.sw { left: -8px; bottom: -8px; cursor: nesw-resize; }
+.handle.se { right: -8px; bottom: -8px; cursor: nwse-resize; }
+.drawing { position: absolute; border: 2px dashed var(--selected); background: rgba(242, 179, 61, 0.12); pointer-events: none; }
+.zoom {
+  position: absolute; left: 16px; bottom: 16px; display: flex; align-items: center; gap: 2px;
+  background: rgba(255, 255, 255, 0.95); border-radius: 10px; padding: 4px; cursor: auto;
+}
+.zoom button {
+  min-width: 44px; height: 44px; border: 0; background: transparent; border-radius: 8px; cursor: pointer;
+  font: inherit; font-size: 20px; color: var(--ink);
+}
+.zoom button.text { font-size: 14px; padding: 0 8px; }
+.zoom button:hover { background: var(--surface-2); }
+.separator { width: 1px; height: 28px; background: var(--line); margin: 0 4px; }
+.modes { display: flex; gap: 2px; }
+.zoom .modes button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
+.level { min-width: 56px; text-align: center; font-size: 14px; font-weight: 600; color: var(--ink); }
+.hint {
+  position: absolute; left: 16px; top: 16px; max-width: 440px; background: rgba(20, 18, 16, 0.82); color: #f4f2ee;
+  font-size: 13px; line-height: 1.45; padding: 10px 14px; border-radius: 10px; cursor: auto;
+}
+@media (max-width: 900px) { .hint { display: none; } }
+</style>

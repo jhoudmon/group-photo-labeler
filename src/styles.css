@@ -1,0 +1,30 @@
+/* Couleurs et bases de l'interface */
+:root {
+  color-scheme: light;
+  --ground: #f4f2ee;
+  --surface: #ffffff;
+  --surface-2: #f1eee8;
+  --stage: #2b2825;
+  --ink: #1c1b19;
+  --ink-2: #3d3a35;
+  --muted: #6b665e;
+  --line: #e2ded6;
+  --line-strong: #d5d0c6;
+  --accent: #0e6b6b;
+  --accent-strong: #0a4f4f;
+  --accent-soft: #e6f2f1;
+  --accent-ink: #1f3b3a;
+  --selected: #f2b33d;
+  --selected-soft: #fdf3e0;
+  --unnamed: #f08c2e;
+  --unnamed-soft: #fcebd2;
+  --unnamed-ink: #8a4b00;
+  --danger: #a3361f;
+}
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--ink); background: var(--ground); -webkit-font-smoothing: antialiased;
+}
+#app { height: 100%; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

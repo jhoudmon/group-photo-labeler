@@ -1,0 +1,156 @@
+<script setup lang="ts">
+// Visionneuse : barre d'actions, photo, panneau de la photo et des visages
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { markSaved, mergeFrom, savedBytes, session } from '../state/session';
+import { download, pickFile, replaceFile } from '../io/files';
+import { createViewport } from './viewport';
+import PhotoStage from './PhotoStage.vue';
+import PhotoPanel from './PhotoPanel.vue';
+import { notify } from './notices';
+
+const emit = defineEmits<{ open: [] }>();
+
+const viewport = createViewport();
+const stage = ref<InstanceType<typeof PhotoStage>>();
+const selectedId = ref<number>();
+const listHoverId = ref<number>();
+const saving = ref(false);
+
+const canReplace = computed(() => !!session.file?.handle);
+
+function pick(id: number) {
+    stage.value?.applyEditor();
+    selectedId.value = id;
+    const face = session.faces.find(f => f.id === id);
+    if (face) {
+        viewport.centerOn(face.area.x, face.area.y, face.area.h);
+    }
+}
+
+function prepare(): Uint8Array | undefined {
+    stage.value?.applyEditor();
+    try {
+        return savedBytes();
+    } catch (error) {
+        notify(error instanceof Error ? error.message : String(error), 'error');
+        return undefined;
+    }
+}
+
+async function save() {
+    const handle = session.file?.handle;
+    const bytes = prepare();
+    if (!bytes || !handle) {
+        return;
+    }
+    saving.value = true;
+    try {
+        await replaceFile(handle, bytes);
+        markSaved(bytes);
+        notify('Photo enregistrée.');
+    } catch (error) {
+        notify(`Enregistrement impossible : ${error instanceof Error ? error.message : String(error)}`, 'error');
+    } finally {
+        saving.value = false;
+    }
+}
+
+function saveCopy() {
+    const bytes = prepare();
+    if (!bytes || !session.file || !session.info) {
+        return;
+    }
+    download(bytes, session.file.name, session.info.format === 'png' ? 'image/png' : 'image/jpeg');
+    if (!canReplace.value) {
+        markSaved(bytes);
+    }
+    notify('Copie téléchargée.');
+}
+
+async function addFromOtherPhoto() {
+    stage.value?.applyEditor();
+    try {
+        const other = await pickFile();
+        if (!other) {
+            return;
+        }
+        const count = mergeFrom(other.bytes);
+        notify(count === 0 ? 'Aucun nouveau visage : ils sont tous déjà là.' : `${count} visage${count > 1 ? 's' : ''} ajouté${count > 1 ? 's' : ''}.`);
+    } catch (error) {
+        notify(error instanceof Error ? error.message : String(error), 'error');
+    }
+}
+
+function onKey(event: KeyboardEvent) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        if (canReplace.value) {
+            save();
+        } else {
+            saveCopy();
+        }
+    }
+}
+
+onMounted(() => window.addEventListener('keydown', onKey));
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
+</script>
+
+<template>
+  <div class="viewer">
+    <header>
+      <div class="identity">
+        <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="logo"><rect x="3" y="4" width="18" height="16" rx="2" /><rect x="7" y="8" width="4" height="5" rx="1" /><rect x="13" y="8" width="4" height="5" rx="1" /></svg>
+        <span class="app">Photos de groupe</span>
+        <span class="file">{{ session.file?.name }}</span>
+        <span v-if="session.dirty" class="unsaved">Modifications non enregistrées</span>
+      </div>
+      <div class="actions">
+        <button type="button" @click="emit('open')">Ouvrir…</button>
+        <button type="button" @click="addFromOtherPhoto">Ajouter les visages d’une autre photo…</button>
+        <span class="separator" aria-hidden="true" />
+        <button type="button" class="outline" @click="saveCopy">Enregistrer une copie</button>
+        <button v-if="canReplace" type="button" class="primary" :disabled="saving" @click="save">Enregistrer</button>
+      </div>
+    </header>
+    <div class="body">
+      <PhotoStage
+        ref="stage" class="stage" :viewport="viewport" :selected-id="selectedId" :hover-id="listHoverId"
+        @select="selectedId = $event"
+      />
+      <PhotoPanel class="panel" :selected-id="selectedId" @pick="pick" @hover="listHoverId = $event" />
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.viewer { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+header {
+  min-height: 64px; box-sizing: border-box; padding: 10px 20px; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 12px; background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.logo { color: var(--accent); flex: 0 0 auto; }
+.app { font-weight: 700; font-size: 16px; white-space: nowrap; }
+.file { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.unsaved { font-size: 12px; color: var(--unnamed-ink); background: var(--unnamed-soft); padding: 3px 8px; border-radius: 10px; white-space: nowrap; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.actions button {
+  height: 40px; padding: 0 14px; border: 1px solid var(--line-strong); background: var(--surface); border-radius: 8px;
+  font: inherit; font-size: 14px; color: var(--ink); cursor: pointer;
+}
+.actions button:hover { background: var(--surface-2); }
+.actions button.outline { border-color: var(--accent); color: var(--accent); }
+.actions button.primary { border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 600; }
+.actions button.primary:hover { background: var(--accent-strong); }
+.actions button:disabled { opacity: 0.6; cursor: default; }
+.separator { width: 1px; height: 28px; background: var(--line); }
+.body { flex: 1 1 auto; min-height: 0; display: flex; }
+.stage { flex: 1 1 auto; min-width: 0; }
+.panel { flex: 0 0 340px; }
+@media (max-width: 900px) {
+  .body { flex-direction: column; }
+  .stage { flex: 1 1 60%; }
+  .panel { flex: 1 1 40%; border-left: 0; border-top: 1px solid var(--line); }
+}
+</style>
