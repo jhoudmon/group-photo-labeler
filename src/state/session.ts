@@ -120,12 +120,21 @@ export function dateValue(): { ok: true; xmp: string } | { ok: false; message: s
     return parseDateInput(session.dateInput);
 }
 
+/** Données à écrire dans la photo, zones dans le repère de l'image enregistrée */
 export function metadata(): PhotoMetadata {
+    return metadataFor(session.info?.orientation ?? 1);
+}
+
+/** Mêmes données, zones dans le repère de l'image affichée : celui d'une image exportée, redessinée droite */
+export function displayMetadata(): PhotoMetadata {
+    return metadataFor(1);
+}
+
+function metadataFor(orientation: number): PhotoMetadata {
     const date = dateValue();
     if (!date.ok) {
         throw new Error(date.message);
     }
-    const orientation = session.info?.orientation ?? 1;
     return {
         title: session.title,
         date: date.xmp,

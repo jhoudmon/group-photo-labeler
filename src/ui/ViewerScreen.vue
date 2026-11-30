@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Visionneuse : barre d'actions, photo, panneau de la photo et des visages
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { markSaved, mergeFrom, savedBytes, session } from '../state/session';
+import { displayMetadata, markSaved, mergeFrom, savedBytes, session } from '../state/session';
 import { download, pickFile, replaceFile } from '../io/files';
 import { createViewport } from './viewport';
 import PhotoStage from './PhotoStage.vue';
@@ -9,6 +9,9 @@ import PhotoPanel from './PhotoPanel.vue';
 import RenumberPanel from './RenumberPanel.vue';
 import { cancelRenumber, preview, startRenumber } from '../state/renumber';
 import { notify } from './notices';
+import ExportMenu, { type ExportKind } from './ExportMenu.vue';
+import { captionedPhoto, numberedPhoto } from '../io/exports';
+import { exportName } from '../domain/caption';
 
 const emit = defineEmits<{ open: [] }>();
 
@@ -17,6 +20,7 @@ const stage = ref<InstanceType<typeof PhotoStage>>();
 const selectedId = ref<number>();
 const listHoverId = ref<number>();
 const saving = ref(false);
+const exporting = ref(false);
 
 const canReplace = computed(() => !!session.file?.handle);
 
@@ -83,6 +87,35 @@ async function addFromOtherPhoto() {
     }
 }
 
+/** Photo numérotée ou légendée, téléchargée à côté de l'originale ; reprend les modifications non enregistrées */
+async function exportPhoto(kind: ExportKind) {
+    stage.value?.applyEditor();
+    if (!session.file) {
+        return;
+    }
+    exporting.value = true;
+    try {
+        const image = new Image();
+        image.src = session.url;
+        await image.decode();
+        const source = {
+            image,
+            width: session.width,
+            height: session.height,
+            metadata: displayMetadata(),
+            faces: session.faces.map(f => ({ area: f.area, name: f.name, number: f.number, row: f.row })),
+        };
+        const bytes = kind === 'numbered' ? await numberedPhoto(source) : await captionedPhoto(source);
+        const name = exportName(session.file.name, kind === 'numbered' ? 'numerotee' : 'legendee');
+        download(bytes, name, 'image/jpeg');
+        notify(`${kind === 'numbered' ? 'Photo numérotée' : 'Photo légendée'} téléchargée (${name}).`);
+    } catch (error) {
+        notify(`Export impossible : ${error instanceof Error ? error.message : String(error)}`, 'error');
+    } finally {
+        exporting.value = false;
+    }
+}
+
 function renumber() {
     stage.value?.applyEditor();
     selectedId.value = undefined;
@@ -120,6 +153,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
         <button type="button" @click="emit('open')">Ouvrir…</button>
         <button type="button" @click="addFromOtherPhoto">Ajouter les visages d’une autre photo…</button>
         <button type="button" :disabled="session.faces.length < 2" @click="renumber">Renuméroter</button>
+        <ExportMenu :busy="exporting" @export="exportPhoto" />
         <span class="separator" aria-hidden="true" />
         <button type="button" class="outline" @click="saveCopy">Enregistrer une copie</button>
         <button v-if="canReplace" type="button" class="primary" :disabled="saving" @click="save">Enregistrer</button>
