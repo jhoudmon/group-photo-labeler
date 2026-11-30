@@ -1,2 +1,11 @@
 #!/bin/bash
-docker run --rm --interactive -u1000 -p 5173:5173 --name node --tty --volume $PWD:/app --workdir /app "node:23.1.0-alpine3.20" npm "$@"
+# npm dans l'image de développement (Node + exiftool), construite au besoin
+set -e
+cd "$(dirname "$0")/.."
+IMAGE=group-photo-labeler-dev
+if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+    docker build -q -t "$IMAGE" docker/ >/dev/null
+fi
+TTY=""; [ -t 0 ] && TTY="--tty --interactive"
+PORTS=""; [ "$1 $2" = "run dev" ] || [ "$1 $2" = "run preview" ] && PORTS="-p 5173:5173"
+exec docker run --rm $TTY $PORTS -u "$(id -u):$(id -g)" --volume "$PWD":/app --workdir /app "$IMAGE" npm "$@"
