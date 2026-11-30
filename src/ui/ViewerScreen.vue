@@ -1,7 +1,13 @@
 <script setup lang="ts">
-// Visionneuse : barre d'actions, photo, panneau de la photo et des visages
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { displayMetadata, markSaved, mergeFrom, savedBytes, session } from '../state/session';
+// Visionneuse : barre d'actions, photo, panneau de la photo et des visages.
+// Sur téléphone : en-tête compact et menu ⋮, photo en plein écran, panneau du bas pour le visage touché,
+// « La photo et les visages » en plein écran
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { dateValue, displayMetadata, markSaved, mergeFrom, removeFace, savedBytes, session, updateFace } from '../state/session';
+import { compact } from './layout';
+import FaceSheet from './FaceSheet.vue';
+import PhoneMenu, { type PhoneAction } from './PhoneMenu.vue';
+import { formatDateLong } from '../domain/date';
 import { download, pickFile, replaceFile } from '../io/files';
 import { createViewport } from './viewport';
 import PhotoStage from './PhotoStage.vue';
@@ -27,8 +33,81 @@ const detection = ref<{ progress: number; stop: AbortController }>();
 
 const canReplace = computed(() => !!session.file?.handle);
 
-function pick(id: number) {
+// ---------- téléphone ----------
+
+const sheet = ref<InstanceType<typeof FaceSheet>>();
+const menuOpen = ref(false);
+const panelOpen = ref(false);
+const selectedFace = computed(() => session.faces.find(f => f.id === selectedId.value));
+
+/** Sous le titre : lieu, date et nombre de visages */
+const subtitle = computed(() => {
+    const place = [session.location.city, session.location.country].filter(Boolean).join(', ') || session.location.sublocation;
+    const date = dateValue();
+    const when = date.ok && date.xmp ? formatDateLong(date.xmp) : '';
+    const count = `${session.faces.length} visage${session.faces.length > 1 ? 's' : ''}`;
+    return [place, when, count].filter(Boolean).join(' · ');
+});
+
+/** Garde ce qui est tapé (éditeur de l'ordinateur ou panneau du téléphone) */
+function applyEdits() {
     stage.value?.applyEditor();
+    const current = sheet.value?.current();
+    if (current && selectedFace.value) {
+        updateFace(selectedFace.value, current.name, current.link);
+    }
+}
+
+/** Visage touché ou ajouté ; sur téléphone, la photo se décale pour qu'il ne soit pas caché par le panneau du bas */
+async function select(id: number | undefined) {
+    if (id !== selectedId.value) {
+        applyEdits();
+    }
+    selectedId.value = id;
+    const face = selectedFace.value;
+    if (!compact.value || !face) {
+        return;
+    }
+    await nextTick();
+    const sheetHeight = sheet.value?.$el?.getBoundingClientRect().height ?? 240;
+    const view = viewport.view;
+    const bottom = (face.area.y + face.area.h / 2) * view.imageHeight * view.scale + view.y;
+    const room = view.frameHeight - sheetHeight - 16;
+    if (bottom > room) {
+        viewport.panBy(0, room - bottom);
+    }
+}
+
+function onSheetSave(name: string, link: string) {
+    if (selectedFace.value) {
+        updateFace(selectedFace.value, name, link);
+    }
+}
+
+function onSheetRemove() {
+    if (selectedFace.value) {
+        removeFace(selectedFace.value);
+    }
+    selectedId.value = undefined;
+}
+
+function onPhoneAction(action: PhoneAction) {
+    const actions: Record<PhoneAction, () => unknown> = {
+        panel: () => (panelOpen.value = true),
+        open: () => emit('open'),
+        detect: detectFaces,
+        merge: addFromOtherPhoto,
+        numbered: () => exportPhoto('numbered'),
+        captioned: () => exportPhoto('captioned'),
+        save,
+        copy: saveCopy,
+    };
+    actions[action]();
+}
+
+function pick(id: number) {
+    applyEdits();
+    panelOpen.value = false;
     selectedId.value = id;
     const face = session.faces.find(f => f.id === id);
     if (face) {
@@ -37,7 +116,7 @@ function pick(id: number) {
 }
 
 function prepare(): Uint8Array | undefined {
-    stage.value?.applyEditor();
+    applyEdits();
     try {
         return savedBytes();
     } catch (error) {
@@ -77,7 +156,7 @@ function saveCopy() {
 }
 
 async function addFromOtherPhoto() {
-    stage.value?.applyEditor();
+    applyEdits();
     try {
         const other = await pickFile();
         if (!other) {
@@ -92,7 +171,7 @@ async function addFromOtherPhoto() {
 
 /** Photo numérotée ou légendée, téléchargée à côté de l'originale ; reprend les modifications non enregistrées */
 async function exportPhoto(kind: ExportKind) {
-    stage.value?.applyEditor();
+    applyEdits();
     if (!session.file) {
         return;
     }
@@ -121,7 +200,7 @@ async function exportPhoto(kind: ExportKind) {
 
 /** Détecte tous les visages ; n'ajoute que ceux qui manquent */
 async function detectFaces() {
-    stage.value?.applyEditor();
+    applyEdits();
     selectedId.value = undefined;
     const stop = new AbortController();
     detection.value = { progress: 0, stop };
@@ -168,8 +247,25 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 </script>
 
 <template>
-  <div class="viewer">
-    <header>
+  <div class="viewer" :class="{ compact }">
+    <header v-if="compact" class="phone">
+      <div class="phone-title">
+        <span class="title">{{ session.title || session.file?.name }}</span>
+        <span class="subtitle">
+          {{ subtitle }}<template v-if="session.dirty"> · <span class="unsaved-text">non enregistrée</span></template>
+        </span>
+      </div>
+      <button type="button" class="menu-button" aria-label="Menu : la photo, visages, exporter, enregistrer" @click="menuOpen = true">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="5" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="12" cy="19" r="1" /></svg>
+      </button>
+      <div v-if="detection" class="detecting phone-detecting" role="status">
+        <span>Détection… {{ Math.round(detection.progress * 100) }} %</span>
+        <progress :value="detection.progress" max="1" aria-label="Avancement de la détection" />
+        <button type="button" @click="detection.stop.abort()">Arrêter</button>
+      </div>
+      <span v-else-if="exporting" class="phone-busy" role="status">Export en cours…</span>
+    </header>
+    <header v-else>
       <div class="identity">
         <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="logo"><rect x="3" y="4" width="18" height="16" rx="2" /><rect x="7" y="8" width="4" height="5" rx="1" /><rect x="13" y="8" width="4" height="5" rx="1" /></svg>
         <span class="app">Photos de groupe</span>
@@ -195,20 +291,59 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
     </header>
     <div class="body">
       <PhotoStage
-        ref="stage" class="stage" :viewport="viewport" :selected-id="selectedId" :hover-id="listHoverId"
-        @select="selectedId = $event"
+        ref="stage" class="stage" :viewport="viewport" :selected-id="selectedId" :hover-id="listHoverId" :compact="compact"
+        @select="select"
       />
-      <RenumberPanel v-if="preview.active" class="panel" />
+      <template v-if="compact">
+        <FaceSheet
+          v-if="selectedFace" ref="sheet" :face="selectedFace"
+          @close="select(undefined)" @save="onSheetSave" @remove="onSheetRemove"
+        />
+      </template>
+      <RenumberPanel v-else-if="preview.active" class="panel" />
       <PhotoPanel
         v-else class="panel" :selected-id="selectedId" :detecting="!!detection" @pick="pick" @hover="listHoverId = $event"
         @detect="detectFaces"
       />
     </div>
+    <div v-if="compact && panelOpen" class="phone-panel" role="dialog" aria-label="La photo et les visages">
+      <div class="phone-panel-head">
+        <span>La photo et les visages</span>
+        <button type="button" class="menu-button" aria-label="Fermer" @click="panelOpen = false">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </div>
+      <PhotoPanel class="phone-panel-body" :selected-id="selectedId" :detecting="!!detection" @pick="pick" @hover="() => {}" @detect="panelOpen = false; detectFaces()" />
+    </div>
+    <PhoneMenu v-if="compact && menuOpen" :can-replace="canReplace" @close="menuOpen = false" @action="onPhoneAction" />
   </div>
 </template>
 
 <style scoped>
 .viewer { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+header.phone { position: relative; z-index: 10; min-height: 56px; padding: 4px 4px 4px 16px; flex-wrap: nowrap; gap: 4px; }
+.phone-title { display: flex; flex-direction: column; min-width: 0; flex: 1 1 0; }
+.phone-title .title { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phone-title .subtitle { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.unsaved-text { color: var(--unnamed-ink); font-weight: 600; }
+.menu-button {
+  flex: 0 0 auto; width: 44px; height: 44px; border: 0; background: transparent; border-radius: 8px; color: var(--ink);
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+/* sous l'en-tête, par-dessus la photo : la zone de la photo garde sa taille */
+.phone-detecting, .phone-busy {
+  position: absolute; left: 0; right: 0; top: 100%; box-sizing: border-box; padding: 6px 8px 6px 16px;
+  background: var(--surface); border-bottom: 1px solid var(--line); font-size: 13px;
+}
+.phone-detecting progress { flex: 1 1 auto; width: auto; }
+.phone-busy { font-weight: 600; color: var(--accent-strong); }
+.phone-panel { position: fixed; inset: 0; z-index: 25; display: flex; flex-direction: column; background: var(--surface); }
+.phone-panel-head {
+  flex: 0 0 auto; min-height: 56px; padding: 0 4px 0 16px; display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--line); font-weight: 700; font-size: 16px;
+}
+.phone-panel-body { flex: 1 1 auto; min-height: 0; border-left: 0; }
+.viewer.compact .body { position: relative; }
 header {
   flex: 0 0 auto;
   min-height: 64px; box-sizing: border-box; padding: 10px 20px; display: flex; flex-wrap: wrap; align-items: center;

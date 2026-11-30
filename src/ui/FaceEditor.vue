@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // Saisie du nom et du lien d'un visage. Entrée : valider et passer au visage suivant sans nom ;
-// Tab dans un nom vide : passer sans rien saisir ; Échap : fermer (ce qui est tapé est gardé)
+// Tab dans un nom vide : passer sans rien saisir ; Échap : fermer (ce qui est tapé est gardé).
+// Dans le panneau du téléphone (`sheet`) : corrections ponctuelles, « Valider » ferme au lieu de passer au suivant
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { names, type EditFace } from '../state/session';
 import type { KnownName } from '../domain/names';
 
-const props = defineProps<{ face: EditFace }>();
+const props = defineProps<{ face: EditFace; sheet?: boolean }>();
 const emit = defineEmits<{
     /** Garder la saisie et passer au visage suivant sans nom */
     next: [name: string, link: string];
@@ -62,7 +63,7 @@ function onNameKey(event: KeyboardEvent) {
         if (highlighted.value >= 0 && suggestions.value[highlighted.value]) {
             choose(suggestions.value[highlighted.value]);
         }
-        emit('next', name.value, link.value);
+        validate();
     } else if (event.key === 'Tab' && !event.shiftKey && name.value.trim() === '' && link.value.trim() === '') {
         event.preventDefault();
         emit('skip');
@@ -76,10 +77,18 @@ function onNameKey(event: KeyboardEvent) {
     }
 }
 
+function validate() {
+    if (props.sheet) {
+        emit('close', name.value, link.value);
+    } else {
+        emit('next', name.value, link.value);
+    }
+}
+
 function onLinkKey(event: KeyboardEvent) {
     if (event.key === 'Enter') {
         event.preventDefault();
-        emit('next', name.value, link.value);
+        validate();
     } else if (event.key === 'Escape') {
         event.preventDefault();
         emit('close', name.value, link.value);
@@ -92,7 +101,7 @@ defineExpose({ current: () => ({ name: name.value, link: link.value }) });
 </script>
 
 <template>
-  <div class="editor" role="dialog" :aria-label="`Visage ${face.number}`" @pointerdown.stop @wheel.stop @dblclick.stop>
+  <div class="editor" :class="{ sheet }" role="dialog" :aria-label="`Visage ${face.number}`" @pointerdown.stop @wheel.stop @dblclick.stop>
     <div class="head">
       <span class="title">Visage {{ face.number }}</span>
       <button class="icon" type="button" aria-label="Fermer" @click="emit('close', name, link)">
@@ -128,9 +137,9 @@ defineExpose({ current: () => ({ name: name.value, link: link.value }) });
     </div>
     <div class="actions">
       <button type="button" class="danger" @click="emit('remove')">Retirer ce visage</button>
-      <button type="button" class="primary" @click="emit('next', name, link)">Valider et suivant</button>
+      <button type="button" class="primary" @click="validate">{{ sheet ? 'Valider' : 'Valider et suivant' }}</button>
     </div>
-    <div class="keys">
+    <div v-if="!sheet" class="keys">
       <kbd>Entrée</kbd> valider et passer au suivant sans nom · <kbd>Tab</kbd> passer · <kbd>Échap</kbd> fermer
     </div>
   </div>
@@ -143,6 +152,9 @@ defineExpose({ current: () => ({ name: name.value, link: link.value }) });
   background: var(--surface); color: var(--ink); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
   cursor: auto;
 }
+.editor.sheet { position: static; width: auto; padding: 0; box-shadow: none; border-radius: 0; }
+.editor.sheet input { height: 44px; font-size: 16px; }
+.editor.sheet button.primary, .editor.sheet button.danger { height: 44px; }
 .head { display: flex; align-items: center; justify-content: space-between; }
 .title { font-weight: 700; font-size: 15px; }
 .field { display: flex; flex-direction: column; gap: 6px; position: relative; }

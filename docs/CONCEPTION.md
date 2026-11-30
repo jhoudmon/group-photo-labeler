@@ -22,7 +22,12 @@ Outil pour nommer les personnes d'une photo de groupe (jusqu'à 200 personnes, p
 * **Ajouter les visages d'une autre photo** (celle rendue par faceDetector, mêmes dimensions) : les visages existants restent ; un visage de l'autre photo qui recouvre un cadre existant à 30 % ou plus est déjà là, les autres sont ajoutés avec les numéros libres suivants (dans l'ordre de leurs numéros).
 * **Enregistrer** remplace le fichier ouvert (Chrome, Edge) ; **Enregistrer une copie** partout.
 * **Exports** (menu « Exporter », JPEG qualité 0,92, pleine résolution, avec les métadonnées ; ils reprennent les modifications non enregistrées) : photo numérotée ; photo légendée (titre, lieu, date en toutes lettres, puis les noms rang par rang de gauche à droite, « ? » pour un visage sans nom ; zones recalculées pour la bande de légende). Noms : `<original>-numerotee.jpg`, `<original>-legendee.jpg`. Numéro dans le style de faceDetector (chiffres rouges cerclés de noir, d'un tiers de la hauteur du visage, avec un minimum de 10 px et de 0,6 % du petit côté de la photo pour rester lisibles, sur un ovale blanc à 30 % d'opacité), centré juste sous le menton, assez haut pour ne pas masquer le visage du rang du dessous (au-dessus du visage s'il touche le bas de la photo). Légende : texte proportionnel à la largeur de la photo (1/64), coupé entre deux personnes ; rangs nommés « Rang du haut », « 2e rang »…, « Rang du bas » (aucun intitulé pour un seul rang). L'image est redessinée droite : l'orientation EXIF disparaît, et les autres données EXIF (appareil, date de l'appareil) ne sont pas reprises ; la date saisie, elle, l'est dans le XMP.
-* **Téléphone** : consultation (toucher un visage : numéro, nom, rang, « Ouvrir la fiche ») et corrections ponctuelles ; appui long pour ajouter un visage. Le travail en série se fait sur ordinateur.
+* **Téléphone** (écran de moins de 700 px de large, ou de moins de 500 px de haut : téléphone tenu à l'horizontale) : consultation et corrections ponctuelles ; le travail en série se fait sur ordinateur.
+  * En-tête compact : titre (ou nom du fichier), lieu, date, nombre de visages, « non enregistrée » ; menu ⋮ : « La photo et les visages » (titre, date, lieu et liste avec recherche, en plein écran ; toucher un visage de la liste l'agrandit et le centre), Détecter les visages, Ajouter les visages d'une autre photo, Exporter (numérotée, légendée), Ouvrir, Enregistrer, Enregistrer une copie. Pas de Renuméroter, travail d'ordinateur.
+  * Photo en plein écran, affichage « Aucun » par défaut (cent cadres cacheraient les visages ; choix retenu s'il est changé) ; la barre de zoom propose une liste « Afficher ».
+  * Toucher un visage : panneau du bas avec numéro, nom, rang, « Ouvrir la fiche » (s'il y a un lien) et « Corriger le nom ou le lien » (« Nommer ce visage » s'il n'a pas de nom), saisie dans le même panneau, « Valider » ferme ; la photo se décale pour que le visage ne soit pas caché par le panneau. Toucher un endroit libre ferme le panneau sans rien ajouter.
+  * Appui long (0,55 s) sur un endroit libre : ajoute un visage, ajusté au visage reconnu comme au clic de l'ordinateur ; l'appui long ajoute aussi au toucher sur un ordinateur à écran tactile.
+  * Le visage choisi se déplace au doigt ; ses poignées, agrandies pour le doigt, ne s'affichent que s'il fait au moins 48 px à l'écran (on zoome d'abord pour redimensionner).
 
 ## Calcul des rangs
 
@@ -83,12 +88,12 @@ Bouton « Détecter les visages » (barre d'actions, et dans la liste quand la p
 2. Visionneuse : zoom, aperçu, saisie en série, liste, ajout et tracé, fusion avec une autre photo — **fait** (branche `feat/lot2-visionneuse`) ; essayé dans Chrome sur une photo de 200 visages, sauf « Enregistrer » (remplacement du fichier), à essayer à la main.
 3. Renuméroter et aperçu des rangs — **fait** (branche `feat/lot3-renumerotation`) ; reste l'essai sur de vraies photos (en réserve : tracer soi-même la ligne d'un rang).
 4. Exports — **fait** (branche `feat/lot4-exports`).
-5. Téléphone.
+5. Téléphone — **fait** (branche `feat/lot5-telephone`, partie de `feat/taille-voisins`) ; essayé sur un vrai téléphone le 30/11
 6. Fichier unique (le dossier `dist/`, suivi par git, contient encore l'ancienne version : `npm run build` l'écrase) ; puis, à la reprise de faceDetector, sa sortie en XMP, sa numérotation alignée sur le chaînage, et la publication de l'outil derrière sa connexion.
 
 ## Évolutions envisagées
 
-* **Noms déjà saisis** : ils sont gardés dans le stockage local du navigateur (`localStorage`, clé `photos-de-groupe.noms`, 2 000 noms au plus), propres à chaque navigateur et à chaque profil, et la version en ligne a sa propre liste. Prévoir de les vider, d'oublier une proposition (faute de frappe) et de les transférer (export et import d'un fichier). Seuil de 30 % pour « Ajouter les visages d'une autre photo » et position d'affichage par défaut : à revoir à l'usage.
+* **Noms déjà saisis** : ils sont gardés dans le stockage local du navigateur (`localStorage`, clé `photos-de-groupe.noms`, 2 000 noms au plus), propres à chaque navigateur et à chaque profil, et la version en ligne a sa propre liste. Prévoir de les vider, d'oublier une proposition (faute de frappe) et de les transférer (export et import d'un fichier). Seuil de 30 % pour « Ajouter les visages d'une autre photo » et affichage par défaut (« Cadres » sur ordinateur, « Aucun » sur téléphone) : à revoir à l'usage.
 
 ## Comportement des autres logiciels
 

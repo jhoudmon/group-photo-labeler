@@ -1,0 +1,60 @@
+<script setup lang="ts">
+// Téléphone : menu ⋮ de la visionneuse, en panneau du bas (les actions de la barre de l'ordinateur, sauf Renuméroter,
+// travail d'ordinateur)
+import { onBeforeUnmount, onMounted } from 'vue';
+
+export type PhoneAction = 'panel' | 'open' | 'detect' | 'merge' | 'numbered' | 'captioned' | 'save' | 'copy';
+
+defineProps<{ canReplace: boolean }>();
+const emit = defineEmits<{ action: [action: PhoneAction]; close: [] }>();
+
+function choose(action: PhoneAction) {
+    emit('close');
+    emit('action', action);
+}
+
+function onKey(event: KeyboardEvent) {
+    if (event.key === 'Escape') {
+        emit('close');
+    }
+}
+onMounted(() => window.addEventListener('keydown', onKey));
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
+</script>
+
+<template>
+  <div class="backdrop" @click.self="emit('close')">
+    <nav class="menu" aria-label="Menu de la photo">
+      <span class="grip" aria-hidden="true" />
+      <button type="button" @click="choose('panel')">La photo et les visages</button>
+      <span class="group">Visages</span>
+      <button type="button" @click="choose('detect')">Détecter les visages</button>
+      <button type="button" @click="choose('merge')">Ajouter les visages d’une autre photo…</button>
+      <span class="group">Exporter</span>
+      <button type="button" @click="choose('numbered')">Photo numérotée</button>
+      <button type="button" @click="choose('captioned')">Photo légendée</button>
+      <span class="group">Fichier</span>
+      <button type="button" @click="choose('open')">Ouvrir une autre photo…</button>
+      <button v-if="canReplace" type="button" @click="choose('save')">Enregistrer</button>
+      <button type="button" @click="choose('copy')">Enregistrer une copie</button>
+    </nav>
+  </div>
+</template>
+
+<style scoped>
+.backdrop { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.4); display: flex; align-items: flex-end; }
+.menu {
+  width: 100%; max-height: 90%; overflow-y: auto; box-sizing: border-box; background: var(--surface);
+  border-radius: 16px 16px 0 0; padding: 10px 12px calc(16px + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column;
+}
+.grip { align-self: center; width: 40px; height: 4px; border-radius: 2px; background: var(--line-strong); margin-bottom: 6px; }
+.group {
+  padding: 12px 12px 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted);
+}
+button {
+  min-height: 48px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; text-align: left;
+  font: inherit; font-size: 16px; color: var(--ink); cursor: pointer;
+}
+button:hover, button:focus-visible { background: var(--surface-2); }
+</style>

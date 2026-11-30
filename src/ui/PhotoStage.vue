@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // La photo et ses visages : zoom (molette, pincement, double-clic, boutons), déplacement (glisser),
-// ajout d'un visage (clic sur un endroit libre, ou Maj + glisser pour tracer son cadre),
-// déplacement et redimensionnement du visage choisi, saisie de son nom
+// ajout d'un visage (clic sur un endroit libre, ou Maj + glisser pour tracer son cadre ; appui long au toucher),
+// déplacement et redimensionnement du visage choisi, saisie de son nom.
+// Sur téléphone (`compact`) : toucher un endroit libre n'ajoute rien (on y déplace la photo), seul l'appui long ajoute ;
+// la saisie se fait dans le panneau du bas (FaceSheet), géré par la visionneuse
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { addFace, moveFace, nextUnnamed, removeFace, session, updateFace, type EditFace } from '../state/session';
 import type { ViewportControl } from './viewport';
@@ -12,7 +14,7 @@ import { moveSelected, preview, proposal, rowColor, toggleSelected } from '../st
 import { fitNewFace } from '../state/autoFrame';
 
 /** hoverId : visage survolé dans la liste de droite */
-const props = defineProps<{ viewport: ViewportControl; selectedId?: number; hoverId?: number }>();
+const props = defineProps<{ viewport: ViewportControl; selectedId?: number; hoverId?: number; compact?: boolean }>();
 const emit = defineEmits<{ select: [id: number | undefined] }>();
 
 const frame = ref<HTMLDivElement>();
@@ -23,6 +25,10 @@ const editor = ref<InstanceType<typeof FaceEditor>>();
 const THIN_BELOW = 16;
 const NAME_FROM = 30;
 const CLICK_TOLERANCE = 5;
+/** Appui long qui ajoute un visage, en millisecondes */
+const LONG_PRESS = 550;
+/** Sur téléphone, taille à l'écran d'un visage à partir de laquelle ses poignées s'affichent */
+const HANDLES_FROM = 48;
 
 /** Visage survolé sur la photo */
 const hovered = ref<number>();
@@ -61,6 +67,7 @@ const shownFaces = computed(() => session.faces
                 showName: false,
                 number: n?.number ?? face.number,
                 chosen,
+                handles: false,
                 dimmed: !inFocus && !chosen,
                 style: { ...style, borderColor: chosen ? '#ffffff' : rowColor(row), '--row': rowColor(row) },
             };
@@ -77,6 +84,8 @@ const shownFaces = computed(() => session.faces
             dimmed: false,
             hidden: mode === 'none' && !highlighted,
             thin: !highlighted && rect.height < THIN_BELOW,
+            // au doigt, les poignées cacheraient un petit visage : on zoome d'abord pour redimensionner
+            handles: isSelected && (!props.compact || Math.min(rect.width, rect.height) >= HANDLES_FROM),
             showNumber: highlighted || mode === 'numbers' || mode === 'names',
             showName: highlighted || (mode === 'names' && rect.height >= NAME_FROM),
             style,
@@ -182,7 +191,7 @@ const editorStyle = computed(() => {
 // ---------- gestes ----------
 
 type Gesture =
-    | { kind: 'pan'; startX: number; startY: number; lastX: number; lastY: number; moved: boolean; face?: EditFace }
+    | { kind: 'pan'; startX: number; startY: number; lastX: number; lastY: number; moved: boolean; face?: EditFace; longPressed?: boolean }
     | { kind: 'draw'; startX: number; startY: number; x: number; y: number }
     | { kind: 'move'; face: EditFace; startX: number; startY: number; area: EditFace['area']; moved: boolean }
     | { kind: 'resize'; face: EditFace; corner: string; area: EditFace['area'] }
@@ -191,6 +200,11 @@ type Gesture =
 const pointers = new Map<number, { x: number; y: number }>();
 const gesture = ref<Gesture>();
 let pendingClick = 0;
+let longPress = 0;
+
+function cancelLongPress() {
+    window.clearTimeout(longPress);
+}
 
 function local(event: PointerEvent | MouseEvent | WheelEvent) {
     const box = frame.value!.getBoundingClientRect();
@@ -210,6 +224,7 @@ function onPointerDown(event: PointerEvent, face?: EditFace, corner?: string) {
     const p = local(event);
     pointers.set(event.pointerId, p);
     if (pointers.size === 2) {
+        cancelLongPress();
         gesture.value = { kind: 'pinch', ...pinchState() };
         return;
     }
@@ -222,8 +237,36 @@ function onPointerDown(event: PointerEvent, face?: EditFace, corner?: string) {
     } else if (face && face.id === props.selectedId) {
         gesture.value = { kind: 'move', face, startX: p.x, startY: p.y, area: { ...face.area }, moved: false };
     } else {
-        gesture.value = { kind: 'pan', startX: p.x, startY: p.y, lastX: p.x, lastY: p.y, moved: false, face };
+        const pan: Gesture = { kind: 'pan', startX: p.x, startY: p.y, lastX: p.x, lastY: p.y, moved: false, face };
+        gesture.value = pan;
+        if (!face && (props.compact || event.pointerType !== 'mouse')) {
+            startLongPress(p);
+        }
     }
+}
+
+/** Appui long sur un endroit libre : ajoute un visage (au toucher, et seule façon d'en ajouter sur téléphone) */
+function startLongPress(p: { x: number; y: number }) {
+    cancelLongPress();
+    longPress = window.setTimeout(() => {
+        const g = gesture.value;
+        if (g?.kind !== 'pan' || g.moved || pointers.size !== 1) {
+            return;
+        }
+        const point = props.viewport.toImage(p.x, p.y);
+        if (!inside(point)) {
+            return;
+        }
+        g.longPressed = true;
+        navigator.vibrate?.(15);
+        addAt(point);
+    }, LONG_PRESS);
+}
+
+function addAt(point: { x: number; y: number }) {
+    const face = addFace(point);
+    emit('select', face.id);
+    fitNewFace(face.id);
 }
 
 function onPointerMove(event: PointerEvent) {
@@ -248,6 +291,7 @@ function onPointerMove(event: PointerEvent) {
             return;
         }
         g.moved = true;
+        cancelLongPress();
         props.viewport.panBy(p.x - g.lastX, p.y - g.lastY);
         g.lastX = p.x;
         g.lastY = p.y;
@@ -278,6 +322,7 @@ function onPointerMove(event: PointerEvent) {
 function onPointerUp(event: PointerEvent) {
     const p = local(event);
     pointers.delete(event.pointerId);
+    cancelLongPress();
     const g = gesture.value;
     if (g?.kind === 'pinch') {
         // Le doigt restant ne doit ni ajouter un visage ni déplacer brusquement la photo
@@ -287,7 +332,7 @@ function onPointerUp(event: PointerEvent) {
         return;
     }
     gesture.value = undefined;
-    if (!g) {
+    if (!g || (g.kind === 'pan' && g.longPressed)) {
         return;
     }
     if (g.kind === 'pan' && !g.moved && preview.active) {
@@ -327,16 +372,15 @@ function clickOnPhoto(x: number, y: number) {
         closeEditor();
         return;
     }
+    if (props.compact) {
+        return;
+    }
     const point = props.viewport.toImage(x, y);
     if (!inside(point)) {
         return;
     }
     window.clearTimeout(pendingClick);
-    pendingClick = window.setTimeout(() => {
-        const face = addFace(point);
-        emit('select', face.id);
-        fitNewFace(face.id);
-    }, 260);
+    pendingClick = window.setTimeout(() => addAt(point), 260);
 }
 
 function onDoubleClick(event: MouseEvent) {
@@ -439,6 +483,7 @@ onBeforeUnmount(() => {
     observer?.disconnect();
     window.removeEventListener('keydown', onPreviewKey);
     window.clearTimeout(pendingClick);
+    cancelLongPress();
 });
 
 defineExpose({ applyEditor });
@@ -461,7 +506,7 @@ defineExpose({ applyEditor });
     >
       <span v-if="item.showNumber" class="badge">{{ item.number }}</span>
       <span v-if="item.showName" class="chip">{{ item.face.name || '?' }}</span>
-      <template v-if="item.isSelected">
+      <template v-if="item.handles">
         <span
           v-for="corner in ['ne', 'sw', 'se']" :key="corner" class="handle" :class="corner"
           @pointerdown.stop="onPointerDown($event, item.face, corner)"
@@ -490,17 +535,23 @@ defineExpose({ applyEditor });
     </template>
 
     <FaceEditor
-      v-if="selected && !preview.active" ref="editor" :face="selected" :style="editorStyle"
+      v-if="selected && !preview.active && !compact" ref="editor" :face="selected" :style="editorStyle"
       @next="onNext" @skip="onSkip" @close="onClose" @remove="onRemove"
     />
 
-    <div class="zoom" @pointerdown.stop @dblclick.stop>
+    <div class="zoom" :class="{ compact }" @pointerdown.stop @dblclick.stop>
       <button type="button" aria-label="Réduire le zoom" @click="viewport.zoomBy(1 / 1.6)">−</button>
-      <span class="level">{{ zoomPercent }}</span>
+      <span v-if="!compact" class="level">{{ zoomPercent }}</span>
       <button type="button" class="text" @click="viewport.fit()">Ajuster</button>
       <button type="button" aria-label="Augmenter le zoom" @click="viewport.zoomBy(1.6)">+</button>
       <span v-if="!preview.active" class="separator" aria-hidden="true" />
-      <div v-if="!preview.active" class="modes" role="group" aria-label="Afficher sur la photo">
+      <label v-if="!preview.active && compact" class="mode-select">
+        <span>Afficher</span>
+        <select v-model="displayMode">
+          <option v-for="m in DISPLAY_MODES" :key="m.value" :value="m.value">{{ m.label }}</option>
+        </select>
+      </label>
+      <div v-else-if="!preview.active" class="modes" role="group" aria-label="Afficher sur la photo">
         <button
           v-for="m in DISPLAY_MODES" :key="m.value" type="button" class="text" :aria-pressed="displayMode === m.value"
           @click="displayMode = m.value"
@@ -517,7 +568,7 @@ defineExpose({ applyEditor });
         <strong>Glisser</strong> : déplacer · <strong>Clic</strong> : ajouter un visage · <strong>Maj + glisser</strong> : tracer un cadre
       </template>
     </div>
-    <MiniMap :viewport="viewport" />
+    <MiniMap :viewport="viewport" :small="compact" />
   </div>
 </template>
 
@@ -604,4 +655,17 @@ defineExpose({ applyEditor });
   font-size: 13px; line-height: 1.45; padding: 10px 14px; border-radius: 10px; cursor: auto;
 }
 @media (max-width: 900px) { .hint { display: none; } }
+.zoom.compact { left: 8px; bottom: 8px; }
+.mode-select { display: flex; align-items: center; gap: 6px; padding: 0 6px; font-size: 13px; color: var(--muted); }
+.mode-select select {
+  height: 36px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface);
+  font: inherit; font-size: 15px; color: var(--ink); padding: 0 6px;
+}
+/* au doigt, des poignées plus grandes pour redimensionner */
+@media (pointer: coarse) {
+  .handle { width: 24px; height: 24px; }
+  .handle.ne { right: -13px; top: -13px; }
+  .handle.sw { left: -13px; bottom: -13px; }
+  .handle.se { right: -13px; bottom: -13px; }
+}
 </style>

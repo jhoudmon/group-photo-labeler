@@ -5,15 +5,14 @@ import { computed, ref } from 'vue';
 import { session } from '../state/session';
 import type { ViewportControl } from './viewport';
 
-const props = defineProps<{ viewport: ViewportControl }>();
+const props = defineProps<{ viewport: ViewportControl; small?: boolean }>();
 const view = props.viewport.view;
 const box = ref<HTMLDivElement>();
 
-const MAX_W = 200;
-const MAX_H = 140;
-
 const size = computed(() => {
-    const ratio = Math.min(MAX_W / view.imageWidth, MAX_H / view.imageHeight);
+    // plus petit sur téléphone
+    const [maxW, maxH] = props.small ? [120, 90] : [200, 140];
+    const ratio = Math.min(maxW / view.imageWidth, maxH / view.imageHeight);
     return { width: view.imageWidth * ratio, height: view.imageHeight * ratio };
 });
 
@@ -60,7 +59,7 @@ function onMove(event: PointerEvent) {
 
 <template>
   <div v-if="visible" class="minimap" @pointerdown.stop @wheel.stop @dblclick.stop>
-    <span class="caption">Aperçu · {{ session.faces.length }} visages</span>
+    <span v-if="!small" class="caption">Aperçu · {{ session.faces.length }} visages</span>
     <div
       ref="box" class="map" role="img" aria-label="Photo entière, zone affichée encadrée"
       :style="{ width: `${size.width}px`, height: `${size.height}px` }"

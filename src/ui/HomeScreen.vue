@@ -27,7 +27,7 @@ async function onDrop(event: DragEvent) {
     </header>
     <main>
       <div class="intro">
-        <h1>Qui est sur la photo ?</h1>
+        <h1>Qui est sur la photo&nbsp;?</h1>
         <p>
           Nommez les personnes d’une photo de groupe. Les noms sont enregistrés dans la photo elle-même :
           ils la suivent partout, et digiKam, Lightroom ou Immich savent les lire.
@@ -45,7 +45,7 @@ async function onDrop(event: DragEvent) {
       </div>
       <div class="privacy">
         <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
-        <p>La photo reste sur votre ordinateur : rien n’est envoyé nulle part.</p>
+        <p>La photo reste sur votre appareil&nbsp;: rien n’est envoyé nulle part.</p>
       </div>
       <div class="next">
         <h2>Ensuite</h2>
