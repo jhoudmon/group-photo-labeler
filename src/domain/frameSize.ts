@@ -18,8 +18,14 @@ export function frameSizeAt(at: { x: number; y: number }, areas: Area[], width: 
         const side = 0.08 * Math.min(width, height);
         return { w: side / width, h: side / height };
     }
-    const faces = areas.map(a => ({
-        area: a,
+    const chosen = neighbours(at, areas, width, height).map(i => areas[i]);
+    return { w: median(chosen.map(a => a.w)), h: median(chosen.map(a => a.h)) };
+}
+
+/** Visages voisins de `at` (indices) : les plus proches du même rang, sinon les plus proches tous rangs confondus */
+export function neighbours(at: { x: number; y: number }, areas: Area[], width: number, height: number): number[] {
+    const faces = areas.map((a, i) => ({
+        i,
         dx: Math.abs(a.x - at.x) * width,
         dy: Math.abs(a.y - at.y) * height,
         h: a.h * height,
@@ -28,10 +34,10 @@ export function frameSizeAt(at: { x: number; y: number }, areas: Area[], width: 
     const chosen = sameRow.length > 0
         ? sameRow
         : faces.sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy)).slice(0, NEAREST);
-    return { w: median(chosen.map(f => f.area.w)), h: median(chosen.map(f => f.area.h)) };
+    return chosen.map(f => f.i);
 }
 
-function median(values: number[]): number {
+export function median(values: number[]): number {
     const sorted = [...values].sort((a, b) => a - b);
     const middle = Math.floor(sorted.length / 2);
     return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;

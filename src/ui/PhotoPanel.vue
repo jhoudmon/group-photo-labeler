@@ -4,8 +4,8 @@ import { computed, ref } from 'vue';
 import { changed, dateValue, session } from '../state/session';
 import { normalize } from '../domain/names';
 
-defineProps<{ selectedId?: number }>();
-const emit = defineEmits<{ pick: [id: number]; hover: [id: number | undefined] }>();
+defineProps<{ selectedId?: number; detecting?: boolean }>();
+const emit = defineEmits<{ pick: [id: number]; hover: [id: number | undefined]; detect: [] }>();
 
 const search = ref('');
 const onlyUnnamed = ref(false);
@@ -90,7 +90,8 @@ const dateError = computed(() => {
           </button>
         </li>
         <li v-if="session.faces.length === 0" class="empty">
-          Aucun visage. Cliquez sur un visage de la photo pour l’ajouter.
+          <p>Aucun visage. Cliquez sur un visage de la photo pour l’ajouter, ou laissez l’outil les chercher.</p>
+          <button v-if="!detecting" type="button" class="detect" @click="emit('detect')">Détecter les visages</button>
         </li>
         <li v-else-if="listed.length === 0" class="empty">Aucun visage ne correspond.</li>
       </ul>
@@ -141,4 +142,10 @@ input[aria-invalid='true'] { border-color: var(--danger); }
 .name.unnamed { color: var(--unnamed-ink); font-style: italic; }
 .link { color: var(--accent); flex: 0 0 auto; }
 .empty { font-size: 14px; color: var(--muted); padding: 8px 10px; }
+.empty p { margin: 0 0 12px; line-height: 1.5; }
+.detect {
+  height: 40px; padding: 0 14px; border: 1px solid var(--accent); background: var(--accent); border-radius: 8px;
+  font: inherit; font-size: 14px; font-weight: 600; color: #fff; cursor: pointer;
+}
+.detect:hover { background: var(--accent-strong); }
 </style>

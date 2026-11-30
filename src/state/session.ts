@@ -228,8 +228,15 @@ export function mergeFrom(bytes: Uint8Array): number {
     if (!info || other.info.width !== info.width || other.info.height !== info.height) {
         throw new Error('Cette photo n’a pas les mêmes dimensions : ce n’est pas la même image.');
     }
+    return addNewFaces(other.metadata.faces.map(f => ({ ...f, area: toDisplay(f.area, other.info.orientation) })));
+}
+
+/**
+ * Ajoute les seuls visages qui ne recouvrent aucun cadre (autre photo, détection), avec les numéros libres suivants et
+ * leur rang ; rend le nombre de visages ajoutés. Zones dans le repère de l'image affichée.
+ */
+export function addNewFaces(incoming: Face[]): number {
     const existing: Face[] = session.faces.map(f => ({ area: f.area, name: f.name, number: f.number, row: f.row }));
-    const incoming = other.metadata.faces.map(f => ({ ...f, area: toDisplay(f.area, other.info.orientation) }));
     const added = newFaces(existing, incoming);
     if (added.length === 0) {
         return 0;

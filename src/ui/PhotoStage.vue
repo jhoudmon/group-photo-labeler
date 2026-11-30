@@ -9,6 +9,7 @@ import FaceEditor from './FaceEditor.vue';
 import MiniMap from './MiniMap.vue';
 import { DISPLAY_MODES, displayMode } from './display';
 import { moveSelected, preview, proposal, rowColor, toggleSelected } from '../state/renumber';
+import { fitNewFace } from '../state/autoFrame';
 
 /** hoverId : visage survolé dans la liste de droite */
 const props = defineProps<{ viewport: ViewportControl; selectedId?: number; hoverId?: number }>();
@@ -334,6 +335,7 @@ function clickOnPhoto(x: number, y: number) {
     pendingClick = window.setTimeout(() => {
         const face = addFace(point);
         emit('select', face.id);
+        fitNewFace(face.id);
     }, 260);
 }
 

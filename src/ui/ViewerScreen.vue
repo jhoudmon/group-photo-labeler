@@ -12,6 +12,7 @@ import { notify } from './notices';
 import ExportMenu, { type ExportKind } from './ExportMenu.vue';
 import { captionedPhoto, numberedPhoto } from '../io/exports';
 import { exportName } from '../domain/caption';
+import { detectAllFaces } from '../state/autoFrame';
 
 const emit = defineEmits<{ open: [] }>();
 
@@ -21,6 +22,8 @@ const selectedId = ref<number>();
 const listHoverId = ref<number>();
 const saving = ref(false);
 const exporting = ref(false);
+/** Détection en cours : avancement de 0 à 1, et de quoi l'arrêter */
+const detection = ref<{ progress: number; stop: AbortController }>();
 
 const canReplace = computed(() => !!session.file?.handle);
 
@@ -116,6 +119,31 @@ async function exportPhoto(kind: ExportKind) {
     }
 }
 
+/** Détecte tous les visages ; n'ajoute que ceux qui manquent */
+async function detectFaces() {
+    stage.value?.applyEditor();
+    selectedId.value = undefined;
+    const stop = new AbortController();
+    detection.value = { progress: 0, stop };
+    try {
+        const count = await detectAllFaces({
+            signal: stop.signal,
+            progress: (done, total) => detection.value && (detection.value.progress = done / total),
+        });
+        notify(count === 0
+            ? 'Aucun nouveau visage trouvé.'
+            : `${count} visage${count > 1 ? 's' : ''} ajouté${count > 1 ? 's' : ''}. Retirez ceux qui n’en sont pas.`);
+    } catch (error) {
+        if (!(error instanceof DOMException && error.name === 'AbortError')) {
+            notify(`Détection impossible : ${error instanceof Error ? error.message : String(error)}`, 'error');
+        }
+    } finally {
+        detection.value = undefined;
+    }
+}
+
+onBeforeUnmount(() => detection.value?.stop.abort());
+
 function renumber() {
     stage.value?.applyEditor();
     selectedId.value = undefined;
@@ -149,8 +177,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
         <span v-if="session.dirty" class="unsaved">Modifications non enregistrées</span>
       </div>
       <span v-if="preview.active" class="preview-banner">Aperçu de la renumérotation — rien n’est encore modifié</span>
+      <div v-else-if="detection" class="detecting" role="status">
+        <span>Détection des visages… {{ Math.round(detection.progress * 100) }} %</span>
+        <progress :value="detection.progress" max="1" aria-label="Avancement de la détection" />
+        <button type="button" @click="detection.stop.abort()">Arrêter</button>
+      </div>
       <div v-else class="actions">
         <button type="button" @click="emit('open')">Ouvrir…</button>
+        <button type="button" @click="detectFaces">Détecter les visages</button>
         <button type="button" @click="addFromOtherPhoto">Ajouter les visages d’une autre photo…</button>
         <button type="button" :disabled="session.faces.length < 2" @click="renumber">Renuméroter</button>
         <ExportMenu :busy="exporting" @export="exportPhoto" />
@@ -165,7 +199,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
         @select="selectedId = $event"
       />
       <RenumberPanel v-if="preview.active" class="panel" />
-      <PhotoPanel v-else class="panel" :selected-id="selectedId" @pick="pick" @hover="listHoverId = $event" />
+      <PhotoPanel
+        v-else class="panel" :selected-id="selectedId" :detecting="!!detection" @pick="pick" @hover="listHoverId = $event"
+        @detect="detectFaces"
+      />
     </div>
   </div>
 </template>
@@ -173,6 +210,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 <style scoped>
 .viewer { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
 header {
+  flex: 0 0 auto;
   min-height: 64px; box-sizing: border-box; padding: 10px 20px; display: flex; flex-wrap: wrap; align-items: center;
   justify-content: space-between; gap: 12px; background: var(--surface); border-bottom: 1px solid var(--line);
 }
@@ -193,6 +231,12 @@ header {
 .actions button.primary:hover { background: var(--accent-strong); }
 .actions button:disabled { opacity: 0.6; cursor: default; }
 .separator { width: 1px; height: 28px; background: var(--line); }
+.detecting { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 600; color: var(--accent-strong); }
+.detecting progress { width: 180px; accent-color: var(--accent); }
+.detecting button {
+  height: 40px; padding: 0 14px; border: 1px solid var(--line-strong); background: var(--surface); border-radius: 8px;
+  font: inherit; font-size: 14px; font-weight: 400; color: var(--ink); cursor: pointer;
+}
 .body { flex: 1 1 auto; min-height: 0; display: flex; }
 .stage { flex: 1 1 auto; min-width: 0; }
 .panel { flex: 0 0 340px; }

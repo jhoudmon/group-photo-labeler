@@ -6,12 +6,14 @@ import { droppedFile, pickFile } from './io/files';
 import HomeScreen from './ui/HomeScreen.vue';
 import ViewerScreen from './ui/ViewerScreen.vue';
 import { dismiss, notices, notify } from './ui/notices';
+import { preloadDetector } from './state/autoFrame';
 
 const confirming = ref<OpenedFile | 'pick'>();
 
 async function load(file: OpenedFile) {
     try {
         await openPhoto(file);
+        preloadDetector();
     } catch (error) {
         notify(error instanceof Error ? error.message : String(error), 'error');
     }

@@ -14,7 +14,7 @@ Outil pour nommer les personnes d'une photo de groupe (jusqu'à 200 personnes, p
 * **Photo** : titre, date du cliché (jour, mois ou année ; la date de l'appareil est reprise si aucune n'est saisie ; une approximation « vers 1950 » va dans le titre), lieu en trois champs (lieu précis, ville, pays).
 * **Visage** : zone, numéro, rang, nom, lien facultatif (fiche GeneWeb par exemple).
 * **Numéros gardés dans la photo** : un visage ajouté prend le numéro libre suivant ; « Renuméroter » remet l'ordre par rangs (de haut en bas, de gauche à droite), à la demande, après un aperçu des rangs (un fil coloré par rang, un rang mis en avant à la fois, correction d'un visage mal classé vers le rang voisin, avertissement sur les numéros déjà communiqués). Si un autre logiciel a effacé les numéros, l'outil renumérote par rangs à la réouverture.
-* **Saisie** : un clic sur un endroit libre (en général le nez) pose un cadre centré sur le clic, à la taille des visages voisins du même rang (médiane des 4 plus proches ; sans voisin du même rang, des 3 visages les plus proches ; 8 % du petit côté s'il n'y a aucun visage) ; Maj + glisser trace un cadre ; glisser déplace la photo (même en partant d'un visage, sauf le visage choisi, qui se déplace ; ses coins le redimensionnent). Entrée valide le nom et passe au visage suivant sans nom (vue recentrée) ; Tab dans un nom vide passe au suivant, sinon va au champ du lien ; Échap ferme en gardant ce qui est tapé. Les noms et liens déjà saisis sont proposés (retenus dans le navigateur dès qu'un nom est validé ; ↑ ↓ pour choisir).
+* **Saisie** : un clic sur un endroit libre (en général le nez) pose aussitôt un cadre centré sur le clic, à la taille des visages voisins du même rang (médiane des 4 plus proches ; sans voisin du même rang, des 3 visages les plus proches ; 8 % du petit côté s'il n'y a aucun visage), puis le cadre est ajusté au visage reconnu autour du clic (voir « Cadre ajusté au visage ») ; sans visage reconnu, il garde la taille des voisins ; Maj + glisser trace un cadre ; glisser déplace la photo (même en partant d'un visage, sauf le visage choisi, qui se déplace ; ses coins le redimensionnent). Entrée valide le nom et passe au visage suivant sans nom (vue recentrée) ; Tab dans un nom vide passe au suivant, sinon va au champ du lien ; Échap ferme en gardant ce qui est tapé. Les noms et liens déjà saisis sont proposés (retenus dans le navigateur dès qu'un nom est validé ; ↑ ↓ pour choisir).
 * **Date de l'appareil** : sans date saisie, le champ est prérempli avec celle de l'appareil, sans marquer la photo comme modifiée ; elle n'est écrite que si l'on enregistre pour une autre raison.
 * **Zoom** : molette ou pincement centré sur le pointeur, double-clic, −/+/Ajuster, aperçu de la photo entière cliquable ; clic dans la liste = centrer sur le visage.
 * **Affichage** (bouton près du zoom, choix retenu d'une photo à l'autre) : « Aucun » (photo nue), « Cadres » (par défaut ; orange pour un visage sans nom), « Numéros », « Noms » (les noms seulement quand les visages sont assez grands pour être lus, les numéros sinon). Au survol d'un visage sur la photo, ou de son nom dans la liste, son cadre, son numéro et son nom apparaissent, quelle que soit la position ; de même pour le visage choisi.
@@ -31,6 +31,27 @@ Chaque visage est relié à son voisin de droite le plus proche à peu près à 
 **Rangs connus** : le rang de chaque visage est gardé dans la photo ; l'aperçu de la renumérotation part des rangs connus (y compris ceux corrigés à la main) et seuls les visages sans rang sont placés par le calcul : un visage sans rang prend le rang le plus fréquent parmi les visages de sa chaîne qui en ont un, une chaîne sans aucun rang connu devient un rang placé d'après sa hauteur. Un visage ajouté (clic, tracé, autre photo) reçoit aussitôt son rang de la même façon. « Recalculer les rangs », dans l'aperçu, repart du seul calcul.
 
 **Aperçu de la renumérotation** : un fil par rang (couleur du rang, étiquette R1, R2… à la hauteur médiane du rang), récapitulatif des rangs à droite (clic : mettre un rang en avant), clic sur un visage puis ↑ / ↓ (boutons ou clavier) pour le passer au rang voisin, Maj + clic pour en choisir plusieurs ; la fenêtre du rang est ancrée en bas à droite pour ne pas cacher les voisins.
+
+## Cadre ajusté au visage
+
+Un cadre posé d'un clic est ajusté au visage reconnu, dans le navigateur, sans connexion : la photo ne quitte pas l'ordinateur.
+
+* **Modèle** : BlazeFace (Google, licence Apache 2.0) par TensorFlow.js ; le modèle est inclus dans l'outil (`src/detection/blazeface/`, origine et empreintes dans son README). Environ 1,3 Mo, chargé à l'ouverture d'une photo, en tâche de fond.
+* **Carré autour du clic** : le modèle est fait pour des visages qui occupent une bonne part de l'image ; on lui donne un carré de trois tailles de visage (celle des voisins) centré sur le clic, et l'on retient le visage qui contient le point cliqué (à 15 % près), le plus proche s'il y en a plusieurs. Faute de visage, on recommence avec des visages de la moitié, du quart et du huitième de cette taille (16 px au moins), puis du double : la taille des voisins peut être bien trop grande (premier clic d'une photo aux petits visages, où le cadre par défaut fait 8 % du petit côté, ou voisins mal cadrés), et le visage ne ferait alors que quelques pixels pour le modèle.
+* **Calage sur les voisins** : les cadres déjà posés peuvent avoir été tracés autrement (faceDetector, digiKam, à la main) ; le modèle cherche aussi le visage de 3 voisins, et le cadre trouvé prend le même rapport de taille et le même décalage vertical que les leurs (médianes ; un voisin dont l'écart sort de ×0,6 à ×1,8 ou de ±40 % de hauteur est écarté).
+* **Sans visage reconnu** (profil, visage caché), le cadre garde la taille des voisins ; si l'on a touché au cadre avant la fin du calcul, il n'est pas modifié.
+* Essai du 30/11/2026 sur une photo de groupe du domaine public (congrès Solvay 1927, 29 personnes sur 3 rangs) : 29 visages sur 29 reconnus et recentrés, y compris d'un clic sur les yeux ou le front ; calage sur des cadres tracés 1,4 fois plus grands : 1,25 à 1,42. Même photo au centre d'une image deux fois plus grande (visages de 1,6 % du petit côté, comme sur une photo de mariage) : 0 visage sur 29 sans les essais à d'autres tailles, 29 sur 29 avec.
+
+## Détecter les visages
+
+Bouton « Détecter les visages » (barre d'actions, et dans la liste quand la photo n'a aucun visage) : le même modèle parcourt toute la photo, en tâche de fond, avec une barre d'avancement et « Arrêter » (rien n'est alors ajouté).
+
+* **Ajout comme « Ajouter les visages d'une autre photo »** : seuls les visages qui ne recouvrent aucun cadre (30 %) sont ajoutés, avec les numéros libres suivants ; les cadres trouvés sont calés sur les cadres déjà posés qu'ils recouvrent (voir « Cadre ajusté au visage »).
+* **Parcours par carrés** de 6 tailles de visage, qui se chevauchent de moitié ; tailles cherchées : autour de celle des visages présents (×0,7, ×1, ×1,4), sinon 1,2 %, 2,4 %, 4,8 % et 9,6 % du petit côté.
+* **Tailles cohérentes** : les détections de moins de 0,6 fois ou de plus de 1,7 fois la taille médiane des détections sûres (confiance d'au moins 0,9) sont écartées (taches, mains, chapeaux) ; l'indice de confiance seul ne sépare pas les vrais visages des faux.
+* Essai du 30/11/2026 (congrès Solvay, 29 personnes ; Chrome sans carte graphique, plus lent qu'un poste ordinaire) : photo d'origine (3000 × 2171), 28 visages sur 29 et 4 faux (mains, chapeaux), 60 s ; même photo au centre d'une image deux fois plus grande, 29 sur 29 et 5 faux. Sans le filtre des tailles : 24 et 6 faux. Une deuxième détection n'ajoute aucun doublon (3 cadres de plus, 14 s).
+* Sur un poste ordinaire (essai du 30/11/2026, photo de mariage de 130 personnes) : moins de 30 s.
+* Les faux visages se retirent à la main (« Retirer ce visage ») : le message de fin le rappelle.
 
 ## Données dans la photo
 
@@ -51,7 +72,7 @@ Chaque visage est relié à son voisin de droite le plus proche à peu près à 
 ## Technique
 
 * Vite + TypeScript + Vue 3, compilé en un seul `index.html` ; ni Bootstrap, ni panzoom, ni file-saver (zoom écrit pour l'outil, téléchargement natif). TypeScript 5 (vue-tsc ne fonctionne pas encore avec TypeScript 7).
-* `src/domain/` : orientation, date du cliché, taille d'un cadre posé d'un clic, numérotation par rangs (chaînage, voir « Calcul des rangs »), renumérotation, fusion, noms déjà saisis ; `src/state/session.ts` : la photo ouverte, dans le repère de l'image affichée ; `src/io/files.ts` : ouverture et enregistrement ; `src/io/exports.ts` : dessin des exports (canevas du navigateur), `src/domain/caption.ts` : contenu et découpage de la légende ; `src/ui/` : écrans.
+* `src/domain/` : orientation, date du cliché, taille d'un cadre posé d'un clic et géométrie de son ajustement, numérotation par rangs (chaînage, voir « Calcul des rangs »), renumérotation, fusion, noms déjà saisis ; `src/state/session.ts` : la photo ouverte, dans le repère de l'image affichée ; `src/io/files.ts` : ouverture et enregistrement ; `src/detection/` : reconnaissance des visages (TensorFlow.js, BlazeFace) ; `src/state/autoFrame.ts` : ajustement du cadre et détection de tous les visages ; `src/io/exports.ts` : dessin des exports (canevas du navigateur), `src/domain/caption.ts` : contenu et découpage de la légende ; `src/ui/` : écrans.
 * `src/metadata/` : lecture et écriture (JPEG, PNG, XMP, EXIF en lecture seule) ; `readPhoto()`, `writePhoto()`.
 * Tests (Vitest) sur des photos synthétiques (`tests/fixtures/make-fixtures.sh` ; aucune photo réelle dans le dépôt) ; chaque fichier écrit est relu par **exiftool**, contrôle indépendant de notre propre lecture.
 * Développement dans Docker (`bin/npm`, image `docker/Dockerfile` : Node et exiftool) : `bin/npm install`, `bin/npm test`, `bin/npm run type-check`, `bin/npm run dev` (http://localhost:5174, le port 5173 étant celui de ninapsy).
@@ -63,11 +84,10 @@ Chaque visage est relié à son voisin de droite le plus proche à peu près à 
 3. Renuméroter et aperçu des rangs — **fait** (branche `feat/lot3-renumerotation`) ; reste l'essai sur de vraies photos (en réserve : tracer soi-même la ligne d'un rang).
 4. Exports — **fait** (branche `feat/lot4-exports`).
 5. Téléphone.
-6. Fichier unique ; puis, à la reprise de faceDetector, sa sortie en XMP, sa numérotation alignée sur le chaînage, et la publication de l'outil derrière sa connexion.
+6. Fichier unique (le dossier `dist/`, suivi par git, contient encore l'ancienne version : `npm run build` l'écrase) ; puis, à la reprise de faceDetector, sa sortie en XMP, sa numérotation alignée sur le chaînage, et la publication de l'outil derrière sa connexion.
 
 ## Évolutions envisagées
 
-* **Cadre ajusté au visage** : si la taille des voisins ne suffit pas à l'essai, reconnaître le visage autour du clic avec un petit modèle de détection dans le navigateur (MediaPipe par exemple ; 2 à 3 Mo de plus, hors connexion), la taille des voisins restant le recours quand la détection échoue ; l'outil saurait alors aussi détecter tous les visages lui-même, ce qui reste à décider.
 * **Noms déjà saisis** : ils sont gardés dans le stockage local du navigateur (`localStorage`, clé `photos-de-groupe.noms`, 2 000 noms au plus), propres à chaque navigateur et à chaque profil, et la version en ligne a sa propre liste. Prévoir de les vider, d'oublier une proposition (faute de frappe) et de les transférer (export et import d'un fichier). Seuil de 30 % pour « Ajouter les visages d'une autre photo » et position d'affichage par défaut : à revoir à l'usage.
 
 ## Comportement des autres logiciels
