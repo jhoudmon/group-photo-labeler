@@ -120,3 +120,33 @@ describe('noms déjà saisis', () => {
         expect(memory.suggest('mar')).toHaveLength(1);
     });
 });
+
+describe('renumérotation', async () => {
+    const { compactRows, computedRows, moveToNeighbourRow, numberingFromRows } = await import('../src/domain/renumbering');
+    const areas = [face(0.5, 0.21), face(0.1, 0.2), face(0.3, 0.19), face(0.2, 0.42), face(0.4, 0.4), face(0.6, 0.43)].map(f => f.area);
+
+    it('propose les rangs du calcul', () => {
+        expect(computedRows(areas, 1000, 1000)).toEqual([0, 0, 0, 1, 1, 1]);
+    });
+
+    it('numérote rang par rang, de gauche à droite', () => {
+        expect(numberingFromRows(areas, [0, 0, 0, 1, 1, 1]).map(n => `${n.number}/${n.row}`)).toEqual(['3/1', '1/1', '2/1', '4/2', '5/2', '6/2']);
+    });
+
+    it('fait passer un visage au rang voisin et renumérote', () => {
+        const rowOf = moveToNeighbourRow([0, 0, 0, 1, 1, 1], [0], 1);
+        expect(rowOf).toEqual([1, 0, 0, 1, 1, 1]);
+        expect(numberingFromRows(areas, rowOf).map(n => n.number)).toEqual([5, 1, 2, 3, 4, 6]);
+    });
+
+    it('ne crée pas de rang au-dessus du premier ni au-dessous du dernier', () => {
+        expect(moveToNeighbourRow([0, 0, 1], [0], -1)).toEqual([0, 0, 1]);
+        expect(moveToNeighbourRow([0, 0, 1], [2], 1)).toEqual([0, 0, 1]);
+    });
+
+    it('fait disparaître un rang vidé', () => {
+        expect(moveToNeighbourRow([0, 1, 2], [1], 1)).toEqual([0, 1, 1]);
+        expect(compactRows([0, 2, 2, 5])).toEqual([0, 1, 1, 2]);
+        expect(numberingFromRows(areas.slice(0, 3), [0, 2, 2]).map(n => n.row)).toEqual([1, 2, 2]);
+    });
+});

@@ -6,6 +6,8 @@ import { download, pickFile, replaceFile } from '../io/files';
 import { createViewport } from './viewport';
 import PhotoStage from './PhotoStage.vue';
 import PhotoPanel from './PhotoPanel.vue';
+import RenumberPanel from './RenumberPanel.vue';
+import { cancelRenumber, preview, startRenumber } from '../state/renumber';
 import { notify } from './notices';
 
 const emit = defineEmits<{ open: [] }>();
@@ -81,8 +83,16 @@ async function addFromOtherPhoto() {
     }
 }
 
+function renumber() {
+    stage.value?.applyEditor();
+    selectedId.value = undefined;
+    startRenumber();
+}
+
+onBeforeUnmount(cancelRenumber);
+
 function onKey(event: KeyboardEvent) {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && !preview.active) {
         event.preventDefault();
         if (canReplace.value) {
             save();
@@ -105,9 +115,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
         <span class="file">{{ session.file?.name }}</span>
         <span v-if="session.dirty" class="unsaved">Modifications non enregistrées</span>
       </div>
-      <div class="actions">
+      <span v-if="preview.active" class="preview-banner">Aperçu de la renumérotation — rien n’est encore modifié</span>
+      <div v-else class="actions">
         <button type="button" @click="emit('open')">Ouvrir…</button>
         <button type="button" @click="addFromOtherPhoto">Ajouter les visages d’une autre photo…</button>
+        <button type="button" :disabled="session.faces.length < 2" @click="renumber">Renuméroter</button>
         <span class="separator" aria-hidden="true" />
         <button type="button" class="outline" @click="saveCopy">Enregistrer une copie</button>
         <button v-if="canReplace" type="button" class="primary" :disabled="saving" @click="save">Enregistrer</button>
@@ -118,7 +130,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
         ref="stage" class="stage" :viewport="viewport" :selected-id="selectedId" :hover-id="listHoverId"
         @select="selectedId = $event"
       />
-      <PhotoPanel class="panel" :selected-id="selectedId" @pick="pick" @hover="listHoverId = $event" />
+      <RenumberPanel v-if="preview.active" class="panel" />
+      <PhotoPanel v-else class="panel" :selected-id="selectedId" @pick="pick" @hover="listHoverId = $event" />
     </div>
   </div>
 </template>
@@ -134,6 +147,7 @@ header {
 .app { font-weight: 700; font-size: 16px; white-space: nowrap; }
 .file { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .unsaved { font-size: 12px; color: var(--unnamed-ink); background: var(--unnamed-soft); padding: 3px 8px; border-radius: 10px; white-space: nowrap; }
+.preview-banner { font-size: 14px; font-weight: 600; color: var(--accent-strong); background: var(--accent-soft); padding: 8px 14px; border-radius: 8px; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .actions button {
   height: 40px; padding: 0 14px; border: 1px solid var(--line-strong); background: var(--surface); border-radius: 8px;

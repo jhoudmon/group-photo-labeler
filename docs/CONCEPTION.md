@@ -24,6 +24,14 @@ Outil pour nommer les personnes d'une photo de groupe (jusqu'à 200 personnes, p
 * **Exports** (JPEG, pleine résolution, avec les métadonnées) : photo numérotée ; photo légendée (titre, lieu, date, puis les noms rang par rang, « ? » pour un visage sans nom ; zones recalculées pour la bande de légende). Noms : `<original>-numerotee.jpg`, `<original>-legendee.jpg`.
 * **Téléphone** : consultation (toucher un visage : numéro, nom, rang, « Ouvrir la fiche ») et corrections ponctuelles ; appui long pour ajouter un visage. Le travail en série se fait sur ordinateur.
 
+## Calcul des rangs
+
+Chaque visage est relié à son voisin de droite le plus proche à peu près à la même hauteur (écart vertical d'au plus une demi-hauteur de visage, horizontal d'au plus trois largeurs) ; une chaîne forme un rang, et deux morceaux d'un rang coupé par un trou se rejoignent (jusqu'à huit largeurs). Les rangs sont rangés de haut en bas, chacun de gauche à droite. Mesuré le 30/11/2026 sur des groupes simulés (`tests/rows.test.ts`) : juste pour des rangs serrés (espacés d'une hauteur de visage), penchés ou en arc, là où le calcul d'origine de faceDetector (`sort_lines`) coupait les rangs et classait mal jusqu'à 40 visages ; seuls des rangs qui se chevauchent (plus serrés qu'un visage) restent hors de portée. faceDetector adoptera le même calcul à sa reprise.
+
+**Rangs connus** : le rang de chaque visage est gardé dans la photo ; l'aperçu de la renumérotation part des rangs connus (y compris ceux corrigés à la main) et seuls les visages sans rang sont placés par le calcul : un visage sans rang prend le rang le plus fréquent parmi les visages de sa chaîne qui en ont un, une chaîne sans aucun rang connu devient un rang placé d'après sa hauteur. Un visage ajouté (clic, tracé, autre photo) reçoit aussitôt son rang de la même façon. « Recalculer les rangs », dans l'aperçu, repart du seul calcul.
+
+**Aperçu de la renumérotation** : un fil par rang (couleur du rang, étiquette R1, R2… à la hauteur médiane du rang), récapitulatif des rangs à droite (clic : mettre un rang en avant), clic sur un visage puis ↑ / ↓ (boutons ou clavier) pour le passer au rang voisin, Maj + clic pour en choisir plusieurs ; la fenêtre du rang est ancrée en bas à droite pour ne pas cacher les voisins.
+
 ## Données dans la photo
 
 | Donnée | Emplacement |
@@ -43,7 +51,7 @@ Outil pour nommer les personnes d'une photo de groupe (jusqu'à 200 personnes, p
 ## Technique
 
 * Vite + TypeScript + Vue 3, compilé en un seul `index.html` ; ni Bootstrap, ni panzoom, ni file-saver (zoom écrit pour l'outil, téléchargement natif). TypeScript 5 (vue-tsc ne fonctionne pas encore avec TypeScript 7).
-* `src/domain/` : orientation, date du cliché, numérotation par rangs (même calcul que faceDetector), fusion, noms déjà saisis ; `src/state/session.ts` : la photo ouverte, dans le repère de l'image affichée ; `src/io/files.ts` : ouverture et enregistrement ; `src/ui/` : écrans.
+* `src/domain/` : orientation, date du cliché, numérotation par rangs (chaînage, voir « Calcul des rangs »), renumérotation, fusion, noms déjà saisis ; `src/state/session.ts` : la photo ouverte, dans le repère de l'image affichée ; `src/io/files.ts` : ouverture et enregistrement ; `src/ui/` : écrans.
 * `src/metadata/` : lecture et écriture (JPEG, PNG, XMP, EXIF en lecture seule) ; `readPhoto()`, `writePhoto()`.
 * Tests (Vitest) sur des photos synthétiques (`tests/fixtures/make-fixtures.sh` ; aucune photo réelle dans le dépôt) ; chaque fichier écrit est relu par **exiftool**, contrôle indépendant de notre propre lecture.
 * Développement dans Docker (`bin/npm`, image `docker/Dockerfile` : Node et exiftool) : `bin/npm install`, `bin/npm test`, `bin/npm run type-check`, `bin/npm run dev` (http://localhost:5174, le port 5173 étant celui de ninapsy).
@@ -52,10 +60,10 @@ Outil pour nommer les personnes d'une photo de groupe (jusqu'à 200 personnes, p
 
 1. Lecture et écriture des métadonnées — **fait**.
 2. Visionneuse : zoom, aperçu, saisie en série, liste, ajout et tracé, fusion avec une autre photo — **fait** (branche `feat/lot2-visionneuse`) ; essayé dans Chrome sur une photo de 200 visages, sauf « Enregistrer » (remplacement du fichier), à essayer à la main.
-3. Renuméroter et aperçu des rangs (essai sur de vraies photos ; en réserve : tracer soi-même la ligne d'un rang).
+3. Renuméroter et aperçu des rangs — **fait** (branche `feat/lot3-renumerotation`) ; reste l'essai sur de vraies photos (en réserve : tracer soi-même la ligne d'un rang).
 4. Exports.
 5. Téléphone.
-6. Fichier unique ; puis, à la reprise de faceDetector, sa sortie en XMP et la publication de l'outil derrière sa connexion.
+6. Fichier unique ; puis, à la reprise de faceDetector, sa sortie en XMP, sa numérotation alignée sur le chaînage, et la publication de l'outil derrière sa connexion.
 
 ## Évolutions envisagées
 

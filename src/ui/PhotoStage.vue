@@ -8,6 +8,7 @@ import type { ViewportControl } from './viewport';
 import FaceEditor from './FaceEditor.vue';
 import MiniMap from './MiniMap.vue';
 import { DISPLAY_MODES, displayMode } from './display';
+import { moveSelected, preview, proposal, rowColor, toggleSelected } from '../state/renumber';
 
 /** hoverId : visage survolé dans la liste de droite */
 const props = defineProps<{ viewport: ViewportControl; selectedId?: number; hoverId?: number }>();
@@ -43,6 +44,26 @@ const shownFaces = computed(() => session.faces
     .filter(({ rect }) => rect.left + rect.width > -40 && rect.top + rect.height > -40
         && rect.left < view.frameWidth + 40 && rect.top < view.frameHeight + 40)
     .map(({ face, rect }) => {
+        const style = { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` };
+        if (preview.active) {
+            const n = proposal.value.get(face.id);
+            const row = n?.row ?? 1;
+            const chosen = preview.selected.includes(face.id);
+            const inFocus = preview.focusRow === undefined || preview.focusRow === row;
+            return {
+                face,
+                isSelected: false,
+                highlighted: chosen,
+                hidden: false,
+                thin: !chosen && (rect.height < THIN_BELOW || !inFocus),
+                showNumber: chosen || rect.height >= THIN_BELOW || (preview.focusRow === row && rect.height >= 8),
+                showName: false,
+                number: n?.number ?? face.number,
+                chosen,
+                dimmed: !inFocus && !chosen,
+                style: { ...style, borderColor: chosen ? '#ffffff' : rowColor(row), '--row': rowColor(row) },
+            };
+        }
         const isSelected = face.id === props.selectedId;
         const highlighted = isSelected || face.id === hovered.value || face.id === props.hoverId;
         const mode = displayMode.value;
@@ -50,13 +71,91 @@ const shownFaces = computed(() => session.faces
             face,
             isSelected,
             highlighted,
+            number: face.number,
+            chosen: false,
+            dimmed: false,
             hidden: mode === 'none' && !highlighted,
             thin: !highlighted && rect.height < THIN_BELOW,
             showNumber: highlighted || mode === 'numbers' || mode === 'names',
             showName: highlighted || (mode === 'names' && rect.height >= NAME_FROM),
-            style: { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` },
+            style,
         };
     }));
+
+// ---------- aperçu de la renumérotation : un fil par rang, étiquettes des rangs, choix d'un rang ----------
+
+function center(face: EditFace) {
+    const r = screenRect(face);
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, height: r.height };
+}
+
+const rowLines = computed(() => {
+    if (!preview.active) {
+        return [];
+    }
+    const byRow = new Map<number, { number: number; face: EditFace }[]>();
+    for (const face of session.faces) {
+        const n = proposal.value.get(face.id);
+        if (n) {
+            byRow.set(n.row, [...(byRow.get(n.row) ?? []), { number: n.number, face }]);
+        }
+    }
+    return [...byRow.entries()].sort((a, b) => a[0] - b[0]).map(([row, members]) => {
+        const points = members.sort((a, b) => a.number - b.number).map(m => center(m.face));
+        const inFocus = preview.focusRow === undefined || preview.focusRow === row;
+        // étiquette à gauche du rang, à sa hauteur médiane (un visage mal classé ne la déplace pas)
+        const ys = points.map(p => p.y).sort((a, b) => a - b);
+        const tagY = ys[Math.floor(ys.length / 2)];
+        const tagX = Math.min(...points.map(p => p.left));
+        return {
+            row,
+            color: rowColor(row),
+            points: points.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '),
+            width: preview.focusRow === row ? 3 : 2,
+            opacity: inFocus ? 1 : 0.22,
+            tagStyle: {
+                left: `${Math.max(4, tagX - 40)}px`, top: `${tagY - 12}px`, background: rowColor(row), opacity: inFocus ? 1 : 0.55,
+            },
+        };
+    });
+});
+
+const chosenFaces = computed(() => session.faces.filter(f => preview.selected.includes(f.id)));
+
+const rowPopover = computed(() => {
+    const faces = chosenFaces.value;
+    if (!preview.active || faces.length === 0) {
+        return undefined;
+    }
+    const rowsOf = faces.map(f => proposal.value.get(f.id)?.row ?? 1);
+    const last = Math.max(...[...proposal.value.values()].map(n => n.row));
+    const single = faces.length === 1;
+    const row = rowsOf[0];
+    return {
+        title: single
+            ? `Visage ${proposal.value.get(faces[0].id)?.number} · classé au rang ${row}`
+            : `${faces.length} visages choisis`,
+        up: single ? `↑ Rang ${row - 1}` : '↑ Rang du dessus',
+        down: single ? `↓ Rang ${row + 1}` : '↓ Rang du dessous',
+        canUp: rowsOf.some(r => r > 1),
+        canDown: rowsOf.some(r => r < last),
+    };
+});
+
+function onPreviewKey(event: KeyboardEvent) {
+    if (!preview.active || (event.target instanceof HTMLElement && event.target.closest('input, textarea'))) {
+        return;
+    }
+    if (event.key === 'ArrowUp' && preview.selected.length > 0) {
+        event.preventDefault();
+        moveSelected(-1);
+    } else if (event.key === 'ArrowDown' && preview.selected.length > 0) {
+        event.preventDefault();
+        moveSelected(1);
+    } else if (event.key === 'Escape') {
+        preview.selected = [];
+    }
+}
 
 const imageStyle = computed(() => ({
     width: `${view.imageWidth}px`,
@@ -113,7 +212,9 @@ function onPointerDown(event: PointerEvent, face?: EditFace, corner?: string) {
         gesture.value = { kind: 'pinch', ...pinchState() };
         return;
     }
-    if (corner && face) {
+    if (preview.active) {
+        gesture.value = { kind: 'pan', startX: p.x, startY: p.y, lastX: p.x, lastY: p.y, moved: false, face };
+    } else if (corner && face) {
         gesture.value = { kind: 'resize', face, corner, area: { ...face.area } };
     } else if (event.shiftKey) {
         gesture.value = { kind: 'draw', startX: p.x, startY: p.y, x: p.x, y: p.y };
@@ -188,7 +289,13 @@ function onPointerUp(event: PointerEvent) {
     if (!g) {
         return;
     }
-    if (g.kind === 'pan' && !g.moved) {
+    if (g.kind === 'pan' && !g.moved && preview.active) {
+        if (g.face) {
+            toggleSelected(g.face.id, event.shiftKey);
+        } else {
+            preview.selected = [];
+        }
+    } else if (g.kind === 'pan' && !g.moved) {
         if (g.face) {
             choose(g.face);
         } else {
@@ -231,6 +338,9 @@ function clickOnPhoto(x: number, y: number) {
 }
 
 function onDoubleClick(event: MouseEvent) {
+    if (preview.active && (event.target as HTMLElement).closest('.face')) {
+        return;
+    }
     window.clearTimeout(pendingClick);
     const p = local(event);
     props.viewport.zoomAt(p.x, p.y, 2);
@@ -321,9 +431,11 @@ onMounted(() => {
         props.viewport.resize(box.width, box.height, session.width, session.height);
     });
     observer.observe(frame.value!);
+    window.addEventListener('keydown', onPreviewKey);
 });
 onBeforeUnmount(() => {
     observer?.disconnect();
+    window.removeEventListener('keydown', onPreviewKey);
     window.clearTimeout(pendingClick);
 });
 
@@ -340,12 +452,12 @@ defineExpose({ applyEditor });
 
     <div
       v-for="item in shownFaces" :key="item.face.id" class="face"
-      :class="{ unnamed: !item.face.name, selected: item.isSelected, highlighted: item.highlighted, hidden: item.hidden, thin: item.thin }"
+      :class="{ unnamed: !item.face.name && !preview.active, selected: item.isSelected, highlighted: item.highlighted, hidden: item.hidden, thin: item.thin, chosen: item.chosen, dimmed: item.dimmed, preview: preview.active }"
       :style="item.style"
       @pointerdown.stop="onPointerDown($event, item.face)"
       @pointerenter="hovered = item.face.id" @pointerleave="hovered === item.face.id && (hovered = undefined)"
     >
-      <span v-if="item.showNumber" class="badge">{{ item.face.number }}</span>
+      <span v-if="item.showNumber" class="badge">{{ item.number }}</span>
       <span v-if="item.showName" class="chip">{{ item.face.name || '?' }}</span>
       <template v-if="item.isSelected">
         <span
@@ -357,8 +469,26 @@ defineExpose({ applyEditor });
 
     <div v-if="drawingStyle" class="drawing" :style="drawingStyle" />
 
+    <template v-if="preview.active">
+      <svg class="threads" aria-hidden="true">
+        <polyline
+          v-for="line in rowLines" :key="line.row" :points="line.points" fill="none" :stroke="line.color"
+          :stroke-width="line.width" :stroke-opacity="line.opacity" stroke-linejoin="round" stroke-linecap="round"
+        />
+      </svg>
+      <span v-for="line in rowLines" :key="`tag-${line.row}`" class="row-tag" :style="line.tagStyle">R{{ line.row }}</span>
+      <div v-if="rowPopover" class="row-popover" @pointerdown.stop @dblclick.stop @wheel.stop>
+        <span class="row-title">{{ rowPopover.title }}</span>
+        <div class="row-buttons">
+          <button type="button" :disabled="!rowPopover.canUp" @click="moveSelected(-1)">{{ rowPopover.up }}</button>
+          <button type="button" :disabled="!rowPopover.canDown" @click="moveSelected(1)">{{ rowPopover.down }}</button>
+        </div>
+        <span class="row-hint">Touches ↑ et ↓ · Maj + clic pour choisir plusieurs visages</span>
+      </div>
+    </template>
+
     <FaceEditor
-      v-if="selected" ref="editor" :face="selected" :style="editorStyle"
+      v-if="selected && !preview.active" ref="editor" :face="selected" :style="editorStyle"
       @next="onNext" @skip="onSkip" @close="onClose" @remove="onRemove"
     />
 
@@ -367,8 +497,8 @@ defineExpose({ applyEditor });
       <span class="level">{{ zoomPercent }}</span>
       <button type="button" class="text" @click="viewport.fit()">Ajuster</button>
       <button type="button" aria-label="Augmenter le zoom" @click="viewport.zoomBy(1.6)">+</button>
-      <span class="separator" aria-hidden="true" />
-      <div class="modes" role="group" aria-label="Afficher sur la photo">
+      <span v-if="!preview.active" class="separator" aria-hidden="true" />
+      <div v-if="!preview.active" class="modes" role="group" aria-label="Afficher sur la photo">
         <button
           v-for="m in DISPLAY_MODES" :key="m.value" type="button" class="text" :aria-pressed="displayMode === m.value"
           @click="displayMode = m.value"
@@ -378,7 +508,12 @@ defineExpose({ applyEditor });
       </div>
     </div>
     <div class="hint" @pointerdown.stop>
-      <strong>Glisser</strong> : déplacer · <strong>Clic</strong> : ajouter un visage · <strong>Maj + glisser</strong> : tracer un cadre
+      <template v-if="preview.active">
+        Le fil relie les visages d’un rang dans l’ordre des numéros · <strong>Clic</strong> : changer un visage de rang · Zoomez pour lire les numéros
+      </template>
+      <template v-else>
+        <strong>Glisser</strong> : déplacer · <strong>Clic</strong> : ajouter un visage · <strong>Maj + glisser</strong> : tracer un cadre
+      </template>
     </div>
     <MiniMap :viewport="viewport" />
   </div>
@@ -423,6 +558,30 @@ defineExpose({ applyEditor });
 .handle.ne { right: -8px; top: -8px; cursor: nesw-resize; }
 .handle.sw { left: -8px; bottom: -8px; cursor: nesw-resize; }
 .handle.se { right: -8px; bottom: -8px; cursor: nwse-resize; }
+.face.preview { cursor: pointer; }
+.face.preview .badge { background: var(--row); color: var(--ink); }
+.face.dimmed { opacity: 0.3; }
+.face.chosen { border: 3px solid #fff; box-shadow: 0 0 0 3px var(--accent); z-index: 2; }
+.threads { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.row-tag {
+  position: absolute; height: 24px; min-width: 30px; padding: 0 6px; box-sizing: border-box; border-radius: 12px;
+  display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: var(--ink);
+  pointer-events: none; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+.row-popover {
+  /* ancrée en bas à droite : elle ne cache pas les voisins du visage choisi (Maj + clic) */
+  position: absolute; right: 16px; bottom: 16px; z-index: 5; width: 280px; box-sizing: border-box; background: var(--surface); border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35); padding: 14px; display: flex; flex-direction: column; gap: 10px; cursor: auto;
+}
+.row-title { font-size: 14px; font-weight: 700; color: var(--ink); }
+.row-buttons { display: flex; gap: 8px; }
+.row-buttons button {
+  flex: 1 1 0; height: 44px; border: 1px solid var(--line-strong); background: var(--surface); border-radius: 8px;
+  font: inherit; font-size: 14px; color: var(--ink); cursor: pointer;
+}
+.row-buttons button:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
+.row-buttons button:disabled { opacity: 0.45; cursor: default; }
+.row-hint { font-size: 12px; color: var(--muted); }
 .drawing { position: absolute; border: 2px dashed var(--selected); background: rgba(242, 179, 61, 0.12); pointer-events: none; }
 .zoom {
   position: absolute; left: 16px; bottom: 16px; display: flex; align-items: center; gap: 2px;

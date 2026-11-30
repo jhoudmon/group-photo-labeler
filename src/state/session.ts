@@ -4,7 +4,7 @@ import { reactive } from 'vue';
 import { readPhoto, writePhoto, type Area, type Face, type PhotoInfo, type PhotoMetadata } from '../metadata';
 import { formatDateInput, parseDateInput } from '../domain/date';
 import { newFaces } from '../domain/merge';
-import { completeNumbering, nextFreeNumber } from '../domain/numbering';
+import { completeNumbering, inferRows, nextFreeNumber } from '../domain/numbering';
 import { toDisplay, toStored } from '../domain/orientation';
 import { NameMemory } from '../domain/names';
 
@@ -179,8 +179,15 @@ export function addFace(at: { x: number; y: number }, size?: { w: number; h: num
         link: '',
     };
     session.faces.push(face);
+    assignRows();
     changed();
     return session.faces[session.faces.length - 1];
+}
+
+/** Rangs déduits en gardant ceux déjà connus : un visage ajouté reçoit tout de suite le rang de ses voisins */
+function assignRows(): void {
+    const rowOf = inferRows(session.faces.map(f => f.area), session.faces.map(f => f.row), session.width, session.height);
+    session.faces.forEach((face, i) => (face.row = rowOf[i] + 1));
 }
 
 function clamp(center: number, half: number): number {
@@ -224,7 +231,7 @@ export function mergeFrom(bytes: Uint8Array): number {
     if (!info || other.info.width !== info.width || other.info.height !== info.height) {
         throw new Error('Cette photo n’a pas les mêmes dimensions : ce n’est pas la même image.');
     }
-    const existing: Face[] = session.faces.map(f => ({ area: f.area, name: f.name, number: f.number }));
+    const existing: Face[] = session.faces.map(f => ({ area: f.area, name: f.name, number: f.number, row: f.row }));
     const incoming = other.metadata.faces.map(f => ({ ...f, area: toDisplay(f.area, other.info.orientation) }));
     const added = newFaces(existing, incoming);
     if (added.length === 0) {
@@ -232,6 +239,7 @@ export function mergeFrom(bytes: Uint8Array): number {
     }
     const all = completeNumbering([...existing, ...added.map(f => ({ ...f, row: undefined }))], session.width, session.height);
     session.faces.push(...all.slice(existing.length).map(toEditFace));
+    all.slice(0, existing.length).forEach((f, i) => (session.faces[i].row = f.row));
     changed();
     return added.length;
 }
