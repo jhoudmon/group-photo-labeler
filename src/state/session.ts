@@ -7,6 +7,7 @@ import { newFaces } from '../domain/merge';
 import { completeNumbering, inferRows, nextFreeNumber } from '../domain/numbering';
 import { toDisplay, toStored } from '../domain/orientation';
 import { NameMemory } from '../domain/names';
+import { frameSizeAt } from '../domain/frameSize';
 
 export interface EditFace {
     id: number;
@@ -165,21 +166,8 @@ export function markSaved(bytes: Uint8Array): void {
     session.dirty = false;
 }
 
-/** Taille d'un nouveau cadre : la moyenne des visages présents, sinon un carré de 8 % du petit côté */
-function defaultSize(): { w: number; h: number } {
-    if (session.faces.length > 0) {
-        const n = session.faces.length;
-        return {
-            w: session.faces.reduce((s, f) => s + f.area.w, 0) / n,
-            h: session.faces.reduce((s, f) => s + f.area.h, 0) / n,
-        };
-    }
-    const side = 0.08 * Math.min(session.width, session.height);
-    return { w: side / session.width, h: side / session.height };
-}
-
 export function addFace(at: { x: number; y: number }, size?: { w: number; h: number }): EditFace {
-    const { w, h } = size ?? defaultSize();
+    const { w, h } = size ?? frameSizeAt(at, session.faces.map(f => f.area), session.width, session.height);
     const face: EditFace = {
         id: nextId++,
         area: { x: clamp(at.x, w / 2), y: clamp(at.y, h / 2), w, h },

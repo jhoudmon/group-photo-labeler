@@ -150,3 +150,29 @@ describe('renumérotation', async () => {
         expect(numberingFromRows(areas.slice(0, 3), [0, 2, 2]).map(n => n.row)).toEqual([1, 2, 2]);
     });
 });
+
+describe('taille d’un cadre posé d’un clic', async () => {
+    const { frameSizeAt } = await import('../src/domain/frameSize');
+    const area = (x: number, y: number, w: number, h: number): Area => ({ x, y, w, h });
+    // rang du fond (petits visages) et premier rang (grands visages)
+    const back = [0.1, 0.2, 0.3, 0.5, 0.6].map(x => area(x, 0.3, 0.04, 0.05));
+    const front = [0.15, 0.35, 0.55].map(x => area(x, 0.7, 0.1, 0.12));
+
+    it('prend la taille des voisins du même rang', () => {
+        expect(frameSizeAt({ x: 0.4, y: 0.31 }, [...back, ...front], 1000, 1000)).toEqual({ w: 0.04, h: 0.05 });
+        expect(frameSizeAt({ x: 0.75, y: 0.69 }, [...back, ...front], 1000, 1000)).toEqual({ w: 0.1, h: 0.12 });
+    });
+
+    it('ne garde que les plus proches du rang, en médiane', () => {
+        const row = [area(0.1, 0.5, 0.02, 0.02), area(0.4, 0.5, 0.05, 0.05), area(0.5, 0.5, 0.06, 0.06), area(0.6, 0.5, 0.05, 0.05), area(0.7, 0.5, 0.07, 0.07)];
+        expect(frameSizeAt({ x: 0.55, y: 0.5 }, row, 1000, 1000)).toEqual({ w: 0.055, h: 0.055 });
+    });
+
+    it('sans voisin du même rang, prend les visages les plus proches', () => {
+        expect(frameSizeAt({ x: 0.3, y: 0.5 }, [...back, ...front], 1000, 1000).w).toBe(0.04);
+    });
+
+    it('sans visage, pose un carré de 8 % du petit côté', () => {
+        expect(frameSizeAt({ x: 0.5, y: 0.5 }, [], 2000, 1000)).toEqual({ w: 0.04, h: 0.08 });
+    });
+});
