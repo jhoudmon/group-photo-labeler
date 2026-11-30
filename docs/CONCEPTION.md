@@ -76,7 +76,8 @@ Bouton « Détecter les visages » (barre d'actions, et dans la liste quand la p
 
 ## Technique
 
-* Vite + TypeScript + Vue 3, compilé en un seul `index.html` ; ni Bootstrap, ni panzoom, ni file-saver (zoom écrit pour l'outil, téléchargement natif). TypeScript 5 (vue-tsc ne fonctionne pas encore avec TypeScript 7).
+* **Fichier livré** : `dist/photos-de-groupe.html`, un seul fichier (1,6 Mo) qui contient tout, code, styles et modèle de détection (`vite-plugin-singlefile`) ; il s'ouvre d'un double-clic, sans serveur ni connexion, et ne fait aucune requête hors de lui-même. Il est suivi par git, pour être téléchargé depuis le dépôt : `bin/npm run build` (contrôle des types, puis construction) le refait, à relancer et à commiter avec toute modification livrée. Essayé le 30/11/2026 ouvert depuis le disque (`file://`) dans Chrome et Firefox : ouverture, reconnaissance, noms retenus, exports, copie. Firefox n'a pas de sélecteur de fichiers remplaçables : « Enregistrer une copie » seulement.
+* Vite + TypeScript + Vue 3 ; ni Bootstrap, ni panzoom, ni file-saver (zoom écrit pour l'outil, téléchargement natif). TypeScript 5 (vue-tsc ne fonctionne pas encore avec TypeScript 7).
 * `src/domain/` : orientation, date du cliché, taille d'un cadre posé d'un clic et géométrie de son ajustement, numérotation par rangs (chaînage, voir « Calcul des rangs »), renumérotation, fusion, noms déjà saisis ; `src/state/session.ts` : la photo ouverte, dans le repère de l'image affichée ; `src/io/files.ts` : ouverture et enregistrement ; `src/detection/` : reconnaissance des visages (TensorFlow.js, BlazeFace) ; `src/state/autoFrame.ts` : ajustement du cadre et détection de tous les visages ; `src/io/exports.ts` : dessin des exports (canevas du navigateur), `src/domain/caption.ts` : contenu et découpage de la légende ; `src/ui/` : écrans.
 * `src/metadata/` : lecture et écriture (JPEG, PNG, XMP, EXIF en lecture seule) ; `readPhoto()`, `writePhoto()`.
 * Tests (Vitest) sur des photos synthétiques (`tests/fixtures/make-fixtures.sh` ; aucune photo réelle dans le dépôt) ; chaque fichier écrit est relu par **exiftool**, contrôle indépendant de notre propre lecture.
@@ -89,7 +90,7 @@ Bouton « Détecter les visages » (barre d'actions, et dans la liste quand la p
 3. Renuméroter et aperçu des rangs — **fait** (branche `feat/lot3-renumerotation`) ; reste l'essai sur de vraies photos (en réserve : tracer soi-même la ligne d'un rang).
 4. Exports — **fait** (branche `feat/lot4-exports`).
 5. Téléphone — **fait** (branche `feat/lot5-telephone`, partie de `feat/taille-voisins`) ; essayé sur un vrai téléphone le 30/11
-6. Fichier unique (le dossier `dist/`, suivi par git, contient encore l'ancienne version : `npm run build` l'écrase) ; puis, à la reprise de faceDetector, sa sortie en XMP, sa numérotation alignée sur le chaînage, et la publication de l'outil derrière sa connexion.
+6. Fichier unique — **fait** (branche `feat/lot6-fichier-unique` ; l'ancienne version de `dist/` est remplacée) ; puis, à la reprise de faceDetector, sa sortie en XMP, sa numérotation alignée sur le chaînage, et la publication de l'outil derrière sa connexion.
 
 ## Évolutions envisagées
 

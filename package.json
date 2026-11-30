@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview --host",
     "test": "vitest run",
     "type-check": "vue-tsc --noEmit"
@@ -17,6 +17,7 @@
     "jsdom": "31.0.1",
     "typescript": "5.9.3",
     "vite": "8.4.0",
+    "vite-plugin-singlefile": "2.3.4",
     "vitest": "5.1.2",
     "vue-tsc": "3.3.14"
   },
