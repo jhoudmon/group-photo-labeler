@@ -5,7 +5,8 @@ import { onBeforeUnmount, onMounted } from 'vue';
 
 export type PhoneAction = 'panel' | 'open' | 'detect' | 'merge' | 'numbered' | 'captioned' | 'save' | 'copy';
 
-defineProps<{ canReplace: boolean }>();
+/** Adresse de déconnexion (version en ligne seulement) : dernière ligne du menu */
+defineProps<{ canReplace: boolean; signOut?: string }>();
 const emit = defineEmits<{ action: [action: PhoneAction]; close: [] }>();
 
 function choose(action: PhoneAction) {
@@ -37,6 +38,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
       <button type="button" @click="choose('open')">Ouvrir une autre photo…</button>
       <button v-if="canReplace" type="button" @click="choose('save')">Enregistrer</button>
       <button type="button" @click="choose('copy')">Enregistrer une copie</button>
+      <a v-if="signOut" class="sign-out" :href="signOut">Se déconnecter</a>
     </nav>
   </div>
 </template>
@@ -56,5 +58,9 @@ button {
   min-height: 48px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; text-align: left;
   font: inherit; font-size: 16px; color: var(--ink); cursor: pointer;
 }
-button:hover, button:focus-visible { background: var(--surface-2); }
+button:hover, button:focus-visible, .sign-out:hover, .sign-out:focus-visible { background: var(--surface-2); }
+.sign-out {
+  margin-top: 8px; border-top: 1px solid var(--line); min-height: 48px; padding: 0 12px; display: flex; align-items: center;
+  font-size: 16px; color: var(--muted); text-decoration: none;
+}
 </style>

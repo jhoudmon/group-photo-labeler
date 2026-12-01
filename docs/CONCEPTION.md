@@ -5,9 +5,9 @@ Outil pour nommer les personnes d'une photo de groupe (jusqu'à 200 personnes, p
 ## Principes
 
 * **Un seul fichier HTML**, autonome (tout compris, fonctionne ouvert depuis le disque) ; rien à installer. La photo ne quitte jamais le navigateur.
-* Le même fichier est publié derrière la connexion de faceDetector (realm « Généalogie », groupe maphoto), pour le téléphone surtout. Le fichier peut circuler librement : il ne contient aucune donnée et n'appelle aucun service.
+* **Version en ligne** : le même fichier est servi par faceDetector (maphoto.jencause.fr), derrière sa connexion (realm « Généalogie », groupe maphoto), pour le téléphone surtout. faceDetector ajoute à la page une balise qui la déclare en ligne (voir « Version en ligne ») ; seule différence, « Détecter les visages » y est fait par le serveur (YuNet, bien meilleur que BlazeFace), qui reçoit la photo, la traite en mémoire et ne la garde pas. Le fichier local, lui, peut circuler librement : il ne contient aucune donnée, aucune adresse, et n'appelle aucun service.
 * **L'image n'est jamais réencodée** par l'enregistrement : seul le bloc XMP est remplacé.
-* **faceDetector** reste un site à part : il rend la photo d'origine avec les visages détectés inscrits en XMP (même format que l'outil). L'outil n'a aucun lien vers faceDetector. faceDetector n'est modifié qu'une fois l'outil pleinement opérationnel.
+* **faceDetector** n'a plus de pages à lui (envoi d'une photo, photo numérotée, depuis le 01/12/2026) : il sert l'outil et détecte les visages ; c'est l'outil qui numérote.
 
 ## Fonctionnement
 
@@ -19,7 +19,7 @@ Outil pour nommer les personnes d'une photo de groupe (jusqu'à 200 personnes, p
 * **Zoom** : molette ou pincement centré sur le pointeur, double-clic, −/+/Ajuster, aperçu de la photo entière cliquable ; clic dans la liste = centrer sur le visage.
 * **Affichage** (bouton près du zoom, choix retenu d'une photo à l'autre) : « Aucun » (photo nue), « Cadres » (par défaut ; orange pour un visage sans nom), « Numéros », « Noms » (les noms seulement quand les visages sont assez grands pour être lus, les numéros sinon). Au survol d'un visage sur la photo, ou de son nom dans la liste, son cadre, son numéro et son nom apparaissent, quelle que soit la position ; de même pour le visage choisi.
 * **Liste** filtrable (tous, sans nom) et recherche par nom ou numéro.
-* **Ajouter les visages d'une autre photo** (celle rendue par faceDetector, mêmes dimensions) : les visages existants restent ; un visage de l'autre photo qui recouvre un cadre existant à 30 % ou plus est déjà là, les autres sont ajoutés avec les numéros libres suivants (dans l'ordre de leurs numéros).
+* **Ajouter les visages d'une autre photo** (la même photo, nommée ailleurs, mêmes dimensions) : les visages existants restent ; un visage de l'autre photo qui recouvre un cadre existant à 30 % ou plus est déjà là, les autres sont ajoutés avec les numéros libres suivants (dans l'ordre de leurs numéros).
 * **Enregistrer** remplace le fichier ouvert (Chrome, Edge) ; **Enregistrer une copie** partout.
 * **Exports** (menu « Exporter », JPEG qualité 0,92, pleine résolution, avec les métadonnées ; ils reprennent les modifications non enregistrées) : photo numérotée ; photo légendée (titre, lieu, date en toutes lettres, puis les noms rang par rang de gauche à droite, « ? » pour un visage sans nom ; zones recalculées pour la bande de légende). Noms : `<original>-numerotee.jpg`, `<original>-legendee.jpg`. Numéro dans le style de faceDetector (chiffres rouges cerclés de noir, d'un tiers de la hauteur du visage, avec un minimum de 10 px et de 0,6 % du petit côté de la photo pour rester lisibles, sur un ovale blanc à 30 % d'opacité), centré juste sous le menton, assez haut pour ne pas masquer le visage du rang du dessous (au-dessus du visage s'il touche le bas de la photo). Légende : texte proportionnel à la largeur de la photo (1/64), coupé entre deux personnes ; rangs nommés « Rang du haut », « 2e rang »…, « Rang du bas » (aucun intitulé pour un seul rang). L'image est redessinée droite : l'orientation EXIF disparaît, et les autres données EXIF (appareil, date de l'appareil) ne sont pas reprises ; la date saisie, elle, l'est dans le XMP.
 * **Téléphone** (écran de moins de 700 px de large, ou de moins de 500 px de haut : téléphone tenu à l'horizontale) : consultation et corrections ponctuelles ; le travail en série se fait sur ordinateur.
@@ -31,7 +31,7 @@ Outil pour nommer les personnes d'une photo de groupe (jusqu'à 200 personnes, p
 
 ## Calcul des rangs
 
-Chaque visage est relié à son voisin de droite le plus proche à peu près à la même hauteur (écart vertical d'au plus une demi-hauteur de visage, horizontal d'au plus trois largeurs) ; une chaîne forme un rang, et deux morceaux d'un rang coupé par un trou se rejoignent (jusqu'à huit largeurs). Les rangs sont rangés de haut en bas, chacun de gauche à droite. Mesuré le 30/11/2026 sur des groupes simulés (`tests/rows.test.ts`) : juste pour des rangs serrés (espacés d'une hauteur de visage), penchés ou en arc, là où le calcul d'origine de faceDetector (`sort_lines`) coupait les rangs et classait mal jusqu'à 40 visages ; seuls des rangs qui se chevauchent (plus serrés qu'un visage) restent hors de portée. faceDetector adoptera le même calcul à sa reprise.
+Chaque visage est relié à son voisin de droite le plus proche à peu près à la même hauteur (écart vertical d'au plus une demi-hauteur de visage, horizontal d'au plus trois largeurs) ; une chaîne forme un rang, et deux morceaux d'un rang coupé par un trou se rejoignent (jusqu'à huit largeurs). Les rangs sont rangés de haut en bas, chacun de gauche à droite. Mesuré le 30/11/2026 sur des groupes simulés (`tests/rows.test.ts`) : juste pour des rangs serrés (espacés d'une hauteur de visage), penchés ou en arc, là où le calcul d'origine de faceDetector (`sort_lines`, retiré depuis) coupait les rangs et classait mal jusqu'à 40 visages ; seuls des rangs qui se chevauchent (plus serrés qu'un visage) restent hors de portée.
 
 **Rangs connus** : le rang de chaque visage est gardé dans la photo ; l'aperçu de la renumérotation part des rangs connus (y compris ceux corrigés à la main) et seuls les visages sans rang sont placés par le calcul : un visage sans rang prend le rang le plus fréquent parmi les visages de sa chaîne qui en ont un, une chaîne sans aucun rang connu devient un rang placé d'après sa hauteur. Un visage ajouté (clic, tracé, autre photo) reçoit aussitôt son rang de la même façon. « Recalculer les rangs », dans l'aperçu, repart du seul calcul.
 
@@ -49,7 +49,7 @@ Un cadre posé d'un clic est ajusté au visage reconnu, dans le navigateur, sans
 
 ## Détecter les visages
 
-Bouton « Détecter les visages » (barre d'actions, et dans la liste quand la photo n'a aucun visage) : le même modèle parcourt toute la photo, en tâche de fond, avec une barre d'avancement et « Arrêter » (rien n'est alors ajouté).
+Bouton « Détecter les visages » (barre d'actions, et dans la liste quand la photo n'a aucun visage) : dans le fichier local, le même modèle parcourt toute la photo, en tâche de fond, avec une barre d'avancement et « Arrêter » (rien n'est alors ajouté) ; en ligne, c'est le serveur (voir « Version en ligne »).
 
 * **Ajout comme « Ajouter les visages d'une autre photo »** : seuls les visages qui ne recouvrent aucun cadre (30 %) sont ajoutés, avec les numéros libres suivants ; les cadres trouvés sont calés sur les cadres déjà posés qu'ils recouvrent (voir « Cadre ajusté au visage »).
 * **Parcours par carrés** de 6 tailles de visage, qui se chevauchent de moitié ; tailles cherchées : autour de celle des visages présents (×0,7, ×1, ×1,4), sinon 1,2 %, 2,4 %, 4,8 % et 9,6 % du petit côté.
@@ -57,6 +57,15 @@ Bouton « Détecter les visages » (barre d'actions, et dans la liste quand la p
 * Essai du 30/11/2026 (congrès Solvay, 29 personnes ; Chrome sans carte graphique, plus lent qu'un poste ordinaire) : photo d'origine (3000 × 2171), 28 visages sur 29 et 4 faux (mains, chapeaux), 60 s ; même photo au centre d'une image deux fois plus grande, 29 sur 29 et 5 faux. Sans le filtre des tailles : 24 et 6 faux. Une deuxième détection n'ajoute aucun doublon (3 cadres de plus, 14 s).
 * Sur un poste ordinaire (essai du 30/11/2026, photo de mariage de 130 personnes) : moins de 30 s.
 * Les faux visages se retirent à la main (« Retirer ce visage ») : le message de fin le rappelle.
+
+## Version en ligne
+
+* **Déclaration** : faceDetector ajoute avant `</head>` la balise `<script type="application/json" id="photos-de-groupe-en-ligne">{"detection": "/detection", "signOut": "/oauth2/sign_out"}</script>` (`src/online.ts`). L'outil n'accepte que des adresses du site lui-même (`/…`) ; sans balise, ou mal formée, c'est la version locale.
+* **Textes** : accueil « La photo reste sur votre appareil. Seule la détection des visages l'envoie au serveur, qui la traite aussitôt et ne la garde pas. » ; « La photo est envoyée au serveur pour la détection, puis effacée. » dans la barre de la détection, sous le bouton de la liste vide et au survol du bouton de la barre d'actions. Pas de demande d'accord à chaque détection.
+* **Se déconnecter** : en haut à droite de l'accueil, lien discret au bout de la barre d'actions, dernière ligne du menu ⋮ du téléphone.
+* **Détecter les visages** (`src/detection/server.ts`) : le fichier d'origine est envoyé tel quel (non réencodé) à `POST /detection?orientation=N`, avec l'orientation lue par l'outil, seul à en décider ; le serveur redresse l'image (YuNet ne voit pas les visages couchés) et rend les cadres dans le repère de l'image affichée. Réponse refusée si ses dimensions ne sont pas celles de l'image affichée. Barre sans pourcentage (le serveur répond en une fois), « Arrêter » interrompt l'envoi. Ajout et calage comme dans le fichier local, **sans le filtre des tailles** : YuNet ne trouve pas les faux visages qu'il écarte, et il écarterait un enfant au premier rang. En cas d'échec (serveur injoignable, session expirée, photo refusée), un message le dit, **sans repli** sur la détection du navigateur, moins bonne.
+* **Cadre posé d'un clic** : BlazeFace dans le navigateur, comme dans le fichier local (instantané, sans envoi).
+* Essai du 01/12/2026 (Chrome, congrès Solvay) : 29 visages sur 29 en moins d'une seconde, aucun doublon à une deuxième détection ; photo enregistrée couchée (orientation 6), 29 sur 29 ; téléphone ; arrêt en cours d'envoi (rien d'ajouté) ; serveur injoignable (message).
 
 ## Données dans la photo
 
@@ -78,7 +87,7 @@ Bouton « Détecter les visages » (barre d'actions, et dans la liste quand la p
 
 * **Fichier livré** : `dist/photos-de-groupe.html`, un seul fichier (1,6 Mo) qui contient tout, code, styles et modèle de détection (`vite-plugin-singlefile`) ; il s'ouvre d'un double-clic, sans serveur ni connexion, et ne fait aucune requête hors de lui-même. Il est suivi par git, pour être téléchargé depuis le dépôt : `bin/npm run build` (contrôle des types, puis construction) le refait, à relancer et à commiter avec toute modification livrée. Essayé le 30/11/2026 ouvert depuis le disque (`file://`) dans Chrome et Firefox : ouverture, reconnaissance, noms retenus, exports, copie. Firefox n'a pas de sélecteur de fichiers remplaçables : « Enregistrer une copie » seulement.
 * Vite + TypeScript + Vue 3 ; ni Bootstrap, ni panzoom, ni file-saver (zoom écrit pour l'outil, téléchargement natif). TypeScript 5 (vue-tsc ne fonctionne pas encore avec TypeScript 7).
-* `src/domain/` : orientation, date du cliché, taille d'un cadre posé d'un clic et géométrie de son ajustement, numérotation par rangs (chaînage, voir « Calcul des rangs »), renumérotation, fusion, noms déjà saisis ; `src/state/session.ts` : la photo ouverte, dans le repère de l'image affichée ; `src/io/files.ts` : ouverture et enregistrement ; `src/detection/` : reconnaissance des visages (TensorFlow.js, BlazeFace) ; `src/state/autoFrame.ts` : ajustement du cadre et détection de tous les visages ; `src/io/exports.ts` : dessin des exports (canevas du navigateur), `src/domain/caption.ts` : contenu et découpage de la légende ; `src/ui/` : écrans.
+* `src/domain/` : orientation, date du cliché, taille d'un cadre posé d'un clic et géométrie de son ajustement, numérotation par rangs (chaînage, voir « Calcul des rangs »), renumérotation, fusion, noms déjà saisis ; `src/state/session.ts` : la photo ouverte, dans le repère de l'image affichée ; `src/io/files.ts` : ouverture et enregistrement ; `src/detection/` : reconnaissance des visages (TensorFlow.js, BlazeFace ; `server.ts` : détection par le serveur, en ligne) ; `src/online.ts` : déclaration de la version en ligne ; `src/state/autoFrame.ts` : ajustement du cadre et détection de tous les visages ; `src/io/exports.ts` : dessin des exports (canevas du navigateur), `src/domain/caption.ts` : contenu et découpage de la légende ; `src/ui/` : écrans.
 * `src/metadata/` : lecture et écriture (JPEG, PNG, XMP, EXIF en lecture seule) ; `readPhoto()`, `writePhoto()`.
 * Tests (Vitest) sur des photos synthétiques (`tests/fixtures/make-fixtures.sh` ; aucune photo réelle dans le dépôt) ; chaque fichier écrit est relu par **exiftool**, contrôle indépendant de notre propre lecture.
 * Développement dans Docker (`bin/npm`, image `docker/Dockerfile` : Node et exiftool) : `bin/npm install`, `bin/npm test`, `bin/npm run type-check`, `bin/npm run dev` (http://localhost:5174, le port 5173 étant celui de ninapsy).
@@ -90,7 +99,8 @@ Bouton « Détecter les visages » (barre d'actions, et dans la liste quand la p
 3. Renuméroter et aperçu des rangs — **fait** (branche `feat/lot3-renumerotation`) ; reste l'essai sur de vraies photos (en réserve : tracer soi-même la ligne d'un rang).
 4. Exports — **fait** (branche `feat/lot4-exports`).
 5. Téléphone — **fait** (branche `feat/lot5-telephone`, partie de `feat/taille-voisins`) ; essayé sur un vrai téléphone le 30/11
-6. Fichier unique — **fait** (branche `feat/lot6-fichier-unique` ; l'ancienne version de `dist/` est remplacée) ; puis, à la reprise de faceDetector, sa sortie en XMP, sa numérotation alignée sur le chaînage, et la publication de l'outil derrière sa connexion.
+6. Fichier unique — **fait** (branche `feat/lot6-fichier-unique` ; l'ancienne version de `dist/` est remplacée).
+7. Version en ligne, servie par faceDetector — **fait** (branche `outil-en-ligne`, 01/12/2026) ; la sortie XMP et la numérotation de faceDetector, prévues d'abord, sont abandonnées : il ne fait plus que détecter.
 
 ## Évolutions envisagées
 

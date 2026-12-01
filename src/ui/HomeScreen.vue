@@ -3,6 +3,7 @@
 import { ref } from 'vue';
 import { droppedFile } from '../io/files';
 import type { OpenedFile } from '../state/session';
+import { online } from '../online';
 
 const emit = defineEmits<{ choose: []; dropped: [file: OpenedFile] }>();
 const over = ref(false);
@@ -24,6 +25,7 @@ async function onDrop(event: DragEvent) {
     <header>
       <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="logo"><rect x="3" y="4" width="18" height="16" rx="2" /><rect x="7" y="8" width="4" height="5" rx="1" /><rect x="13" y="8" width="4" height="5" rx="1" /></svg>
       <span class="app">Photos de groupe</span>
+      <a v-if="online" class="sign-out" :href="online.signOut">Se déconnecter</a>
     </header>
     <main>
       <div class="intro">
@@ -45,7 +47,11 @@ async function onDrop(event: DragEvent) {
       </div>
       <div class="privacy">
         <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
-        <p>La photo reste sur votre appareil&nbsp;: rien n’est envoyé nulle part.</p>
+        <p v-if="online">
+          La photo reste sur votre appareil. Seule la détection des visages l’envoie au serveur, qui la traite aussitôt et
+          ne la garde pas.
+        </p>
+        <p v-else>La photo reste sur votre appareil&nbsp;: rien n’est envoyé nulle part.</p>
       </div>
       <div class="next">
         <h2>Ensuite</h2>
@@ -66,6 +72,8 @@ header {
   background: var(--surface); border-bottom: 1px solid var(--line);
 }
 .logo { color: var(--accent); }
+.sign-out { margin-left: auto; font-size: 14px; color: var(--muted); }
+.sign-out:hover { color: var(--ink); }
 .app { font-weight: 700; font-size: 16px; }
 main { width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 64px 16px; display: flex; flex-direction: column; gap: 28px; }
 .intro { display: flex; flex-direction: column; gap: 10px; }

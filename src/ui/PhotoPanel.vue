@@ -3,6 +3,7 @@
 import { computed, ref } from 'vue';
 import { changed, dateValue, session } from '../state/session';
 import { normalize } from '../domain/names';
+import { DETECTION_NOTICE, online } from '../online';
 
 defineProps<{ selectedId?: number; detecting?: boolean }>();
 const emit = defineEmits<{ pick: [id: number]; hover: [id: number | undefined]; detect: [] }>();
@@ -91,7 +92,10 @@ const dateError = computed(() => {
         </li>
         <li v-if="session.faces.length === 0" class="empty">
           <p>Aucun visage. Cliquez sur un visage de la photo pour l’ajouter, ou laissez l’outil les chercher.</p>
-          <button v-if="!detecting" type="button" class="detect" @click="emit('detect')">Détecter les visages</button>
+          <button v-if="!detecting" type="button" class="detect" :title="online ? DETECTION_NOTICE : undefined" @click="emit('detect')">
+            Détecter les visages
+          </button>
+          <p v-if="online && !detecting" class="online-note">{{ DETECTION_NOTICE }}</p>
         </li>
         <li v-else-if="listed.length === 0" class="empty">Aucun visage ne correspond.</li>
       </ul>
@@ -148,4 +152,5 @@ input[aria-invalid='true'] { border-color: var(--danger); }
   font: inherit; font-size: 14px; font-weight: 600; color: #fff; cursor: pointer;
 }
 .detect:hover { background: var(--accent-strong); }
+.empty .online-note { margin: 8px 0 0; font-size: 12px; line-height: 1.4; }
 </style>

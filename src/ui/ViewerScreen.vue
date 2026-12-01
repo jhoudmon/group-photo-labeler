@@ -19,6 +19,7 @@ import ExportMenu, { type ExportKind } from './ExportMenu.vue';
 import { captionedPhoto, numberedPhoto } from '../io/exports';
 import { exportName } from '../domain/caption';
 import { detectAllFaces } from '../state/autoFrame';
+import { DETECTION_NOTICE, online } from '../online';
 
 const emit = defineEmits<{ open: [] }>();
 
@@ -259,9 +260,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
         <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="5" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="12" cy="19" r="1" /></svg>
       </button>
       <div v-if="detection" class="detecting phone-detecting" role="status">
-        <span>Détection… {{ Math.round(detection.progress * 100) }} %</span>
-        <progress :value="detection.progress" max="1" aria-label="Avancement de la détection" />
+        <span v-if="online">Détection…</span>
+        <span v-else>Détection… {{ Math.round(detection.progress * 100) }} %</span>
+        <progress v-if="online" aria-label="Détection en cours" />
+        <progress v-else :value="detection.progress" max="1" aria-label="Avancement de la détection" />
         <button type="button" @click="detection.stop.abort()">Arrêter</button>
+        <span v-if="online" class="online-note">{{ DETECTION_NOTICE }}</span>
       </div>
       <span v-else-if="exporting" class="phone-busy" role="status">Export en cours…</span>
     </header>
@@ -274,19 +278,23 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
       </div>
       <span v-if="preview.active" class="preview-banner">Aperçu de la renumérotation — rien n’est encore modifié</span>
       <div v-else-if="detection" class="detecting" role="status">
-        <span>Détection des visages… {{ Math.round(detection.progress * 100) }} %</span>
-        <progress :value="detection.progress" max="1" aria-label="Avancement de la détection" />
+        <span v-if="online">Détection des visages…</span>
+        <span v-else>Détection des visages… {{ Math.round(detection.progress * 100) }} %</span>
+        <progress v-if="online" aria-label="Détection en cours" />
+        <progress v-else :value="detection.progress" max="1" aria-label="Avancement de la détection" />
         <button type="button" @click="detection.stop.abort()">Arrêter</button>
+        <span v-if="online" class="online-note">{{ DETECTION_NOTICE }}</span>
       </div>
       <div v-else class="actions">
         <button type="button" @click="emit('open')">Ouvrir…</button>
-        <button type="button" @click="detectFaces">Détecter les visages</button>
+        <button type="button" :title="online ? DETECTION_NOTICE : undefined" @click="detectFaces">Détecter les visages</button>
         <button type="button" @click="addFromOtherPhoto">Ajouter les visages d’une autre photo…</button>
         <button type="button" :disabled="session.faces.length < 2" @click="renumber">Renuméroter</button>
         <ExportMenu :busy="exporting" @export="exportPhoto" />
         <span class="separator" aria-hidden="true" />
         <button type="button" class="outline" @click="saveCopy">Enregistrer une copie</button>
         <button v-if="canReplace" type="button" class="primary" :disabled="saving" @click="save">Enregistrer</button>
+        <a v-if="online" class="sign-out" :href="online.signOut">Se déconnecter</a>
       </div>
     </header>
     <div class="body">
@@ -315,7 +323,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
       </div>
       <PhotoPanel class="phone-panel-body" :selected-id="selectedId" :detecting="!!detection" @pick="pick" @hover="() => {}" @detect="panelOpen = false; detectFaces()" />
     </div>
-    <PhoneMenu v-if="compact && menuOpen" :can-replace="canReplace" @close="menuOpen = false" @action="onPhoneAction" />
+    <PhoneMenu
+      v-if="compact && menuOpen" :can-replace="canReplace" :sign-out="online?.signOut" @close="menuOpen = false"
+      @action="onPhoneAction"
+    />
   </div>
 </template>
 
@@ -335,7 +346,9 @@ header.phone { position: relative; z-index: 10; min-height: 56px; padding: 4px 4
   position: absolute; left: 0; right: 0; top: 100%; box-sizing: border-box; padding: 6px 8px 6px 16px;
   background: var(--surface); border-bottom: 1px solid var(--line); font-size: 13px;
 }
+.phone-detecting { flex-wrap: wrap; row-gap: 2px; }
 .phone-detecting progress { flex: 1 1 auto; width: auto; }
+.phone-detecting .online-note { flex-basis: 100%; }
 .phone-busy { font-weight: 600; color: var(--accent-strong); }
 .phone-panel { position: fixed; inset: 0; z-index: 25; display: flex; flex-direction: column; background: var(--surface); }
 .phone-panel-head {
@@ -366,6 +379,9 @@ header {
 .actions button.primary:hover { background: var(--accent-strong); }
 .actions button:disabled { opacity: 0.6; cursor: default; }
 .separator { width: 1px; height: 28px; background: var(--line); }
+.sign-out { margin-left: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.sign-out:hover { color: var(--ink); }
+.online-note { font-size: 12px; font-weight: 400; color: var(--muted); }
 .detecting { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 600; color: var(--accent-strong); }
 .detecting progress { width: 180px; accent-color: var(--accent); }
 .detecting button {

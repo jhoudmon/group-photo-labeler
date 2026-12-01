@@ -12,6 +12,9 @@ photo elle-même** : ils la suivent partout, et digiKam ou tout logiciel qui lit
 
 La photo reste sur votre appareil : rien n'est envoyé nulle part.
 
+Une version en ligne, réservée aux membres admis, est servie par faceDetector : la même, sauf « Détecter les visages »,
+fait par le serveur, qui reçoit la photo pour la détection et ne la garde pas.
+
 Dans Chrome et Edge, « Enregistrer » écrit directement dans la photo ouverte ; dans les autres navigateurs, « Enregistrer
 une copie » télécharge la photo complétée.
 

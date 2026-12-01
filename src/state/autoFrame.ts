@@ -1,9 +1,11 @@
 // Cadre posé d'un clic, ajusté au visage : le cadre apparaît tout de suite à la taille des voisins, puis la détection
 // le recentre et le redimensionne sur le visage trouvé. Sans visage trouvé (profil, visage caché), il reste tel quel.
 
-import { boxOverlap, calibrated, calibration, coherentSizes, cropAround, pickDetection, scanSizes, searchSizes, type Box } from '../domain/faceFit';
+import { boxOverlap, calibrated, calibration, coherentSizes, cropAround, pickDetection, scanSizes, searchSizes, type Box, type Detection } from '../domain/faceFit';
 import { neighbours } from '../domain/frameSize';
 import { addNewFaces, moveFace, session, type EditFace } from './session';
+import { online } from '../online';
+import { detectOnServer } from '../detection/server';
 
 /** Voisins sur lesquels caler le cadre détecté */
 const CALIBRATION_NEIGHBOURS = 3;
@@ -85,16 +87,42 @@ function sameArea(a: EditFace['area'], b: EditFace['area']): boolean {
     return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 }
 
+/** Tous les visages, par le navigateur : parcours par carrés (BlazeFace), puis écart des tailles incohérentes */
+async function detectInBrowser(frames: Box[], options: DetectOptions): Promise<Detection[]> {
+    const { detectAll } = await detector();
+    const element = await sessionImage();
+    const sizes = scanSizes(frames.map(f => Math.max(f.w, f.h)), session.width, session.height);
+    return coherentSizes(await detectAll(element, session.width, session.height, sizes, options));
+}
+
+/**
+ * Tous les visages, par le serveur (version en ligne, YuNet) : aucun écart de taille, YuNet ne trouve pas les faux
+ * visages que le filtre écarte pour BlazeFace (mains, chapeaux), et le filtre écarterait un enfant au premier rang
+ */
+function detectByServer(address: string, options: DetectOptions): Promise<Detection[]> {
+    const { file, info } = session;
+    if (!file || !info) {
+        return Promise.resolve([]);
+    }
+    return detectOnServer(address, {
+        bytes: file.bytes, format: info.format, orientation: info.orientation, width: session.width, height: session.height,
+    }, options.signal);
+}
+
+export interface DetectOptions {
+    /** Avancement (version locale seulement : le serveur répond en une fois) */
+    progress?: (done: number, total: number) => void;
+    signal?: AbortSignal;
+}
+
 /**
  * Détecte tous les visages de la photo et n'ajoute que ceux qui manquent (comme « Ajouter les visages d'une autre
  * photo ») ; rend le nombre de visages ajoutés. Les cadres trouvés sont calés sur les cadres déjà posés qu'ils recouvrent.
+ * En ligne, la détection est faite par le serveur ; s'il échoue, l'erreur est levée, sans repli sur le navigateur.
  */
-export async function detectAllFaces(options: { progress?: (done: number, total: number) => void; signal?: AbortSignal }): Promise<number> {
-    const { detectAll } = await detector();
-    const element = await sessionImage();
+export async function detectAllFaces(options: DetectOptions): Promise<number> {
     const frames = session.faces.map(toPixels);
-    const sizes = scanSizes(frames.map(f => Math.max(f.w, f.h)), session.width, session.height);
-    const found = coherentSizes(await detectAll(element, session.width, session.height, sizes, options));
+    const found = online ? await detectByServer(online.detection, options) : await detectInBrowser(frames, options);
     const pairs = frames.flatMap(frame => {
         const detected = found.find(d => boxOverlap(d, frame) >= 0.3);
         return detected ? [{ frame, detected }] : [];
