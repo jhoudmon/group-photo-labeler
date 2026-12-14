@@ -13,7 +13,9 @@ photo elle-même** : ils la suivent partout, et digiKam ou tout logiciel qui lit
 La photo reste sur votre appareil : rien n'est envoyé nulle part.
 
 Une version en ligne, réservée aux membres admis, est servie par faceDetector : la même, sauf « Détecter les visages »,
-fait par le serveur, qui reçoit la photo pour la détection et ne la garde pas.
+fait par le serveur, qui reçoit la photo pour la détection et ne la garde pas. Elle fabrique aussi des liens de
+consultation : à partir d'un partage Immich, un lien pour montrer les photos de groupe et leurs noms à quelqu'un, sans
+compte et sans qu'il puisse rien modifier (docs/CONCEPTION.md, « Consultation par un lien »).
 
 Dans Chrome et Edge, « Enregistrer » écrit directement dans la photo ouverte ; dans les autres navigateurs, « Enregistrer
 une copie » télécharge la photo complétée.

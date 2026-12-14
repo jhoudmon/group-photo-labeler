@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // Visionneuse : barre d'actions, photo, panneau de la photo et des visages.
 // Sur téléphone : en-tête compact et menu ⋮, photo en plein écran, panneau du bas pour le visage touché,
-// « La photo et les visages » en plein écran
+// « La photo et les visages » en plein écran.
+// En consultation (`readOnly`) : aucun geste de modification ; exports seulement, et « Toutes les photos » (`back`)
+// pour revenir à la planche d'un album
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { dateValue, displayMetadata, markSaved, mergeFrom, removeFace, savedBytes, session, updateFace } from '../state/session';
 import { compact } from './layout';
@@ -21,7 +23,11 @@ import { exportName } from '../domain/caption';
 import { detectAllFaces } from '../state/autoFrame';
 import { DETECTION_NOTICE, online } from '../online';
 
-const emit = defineEmits<{ open: [] }>();
+const props = defineProps<{ readOnly?: boolean; back?: boolean }>();
+const emit = defineEmits<{ open: []; back: [] }>();
+
+/** Nom de la photo : son titre en consultation (le visiteur ne connaît pas le fichier), son fichier sinon */
+const heading = computed(() => (props.readOnly ? session.title || 'Photo de groupe' : session.title || session.file?.name));
 
 const viewport = createViewport();
 const stage = ref<InstanceType<typeof PhotoStage>>();
@@ -233,6 +239,9 @@ function renumber() {
 onBeforeUnmount(cancelRenumber);
 
 function onKey(event: KeyboardEvent) {
+    if (props.readOnly) {
+        return;
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && !preview.active) {
         event.preventDefault();
         if (canReplace.value) {
@@ -249,14 +258,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 
 <template>
   <div class="viewer" :class="{ compact }">
-    <header v-if="compact" class="phone">
+    <header v-if="compact" class="phone" :class="{ 'with-back': back }">
+      <button v-if="back" type="button" class="menu-button" aria-label="Toutes les photos" @click="emit('back')">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6" /></svg>
+      </button>
       <div class="phone-title">
-        <span class="title">{{ session.title || session.file?.name }}</span>
+        <span class="title">{{ heading }}</span>
         <span class="subtitle">
-          {{ subtitle }}<template v-if="session.dirty"> · <span class="unsaved-text">non enregistrée</span></template>
+          {{ subtitle }}<template v-if="session.dirty && !readOnly"> · <span class="unsaved-text">non enregistrée</span></template>
         </span>
       </div>
-      <button type="button" class="menu-button" aria-label="Menu : la photo, visages, exporter, enregistrer" @click="menuOpen = true">
+      <button type="button" class="menu-button" :aria-label="readOnly ? 'Menu : la photo et les visages, exporter' : 'Menu : la photo, visages, exporter, enregistrer'" @click="menuOpen = true">
         <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="5" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="12" cy="19" r="1" /></svg>
       </button>
       <div v-if="detection" class="detecting phone-detecting" role="status">
@@ -268,6 +280,23 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
         <span v-if="online" class="online-note">{{ DETECTION_NOTICE }}</span>
       </div>
       <span v-else-if="exporting" class="phone-busy" role="status">Export en cours…</span>
+    </header>
+    <header v-else-if="readOnly">
+      <div class="identity">
+        <button v-if="back" type="button" class="back" @click="emit('back')">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6" /></svg>
+          Toutes les photos
+        </button>
+        <svg v-else aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="logo"><rect x="3" y="4" width="18" height="16" rx="2" /><rect x="7" y="8" width="4" height="5" rx="1" /><rect x="13" y="8" width="4" height="5" rx="1" /></svg>
+        <div class="heading">
+          <span class="app">{{ heading }}</span>
+          <span class="file">{{ subtitle }}</span>
+        </div>
+      </div>
+      <div class="actions">
+        <span class="read-only-note">Consultation&nbsp;: rien ne peut être modifié</span>
+        <ExportMenu :busy="exporting" @export="exportPhoto" />
+      </div>
     </header>
     <header v-else>
       <div class="identity">
@@ -300,17 +329,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
     <div class="body">
       <PhotoStage
         ref="stage" class="stage" :viewport="viewport" :selected-id="selectedId" :hover-id="listHoverId" :compact="compact"
-        @select="select"
+        :read-only="readOnly" @select="select"
       />
       <template v-if="compact">
         <FaceSheet
-          v-if="selectedFace" ref="sheet" :face="selectedFace"
+          v-if="selectedFace" ref="sheet" :face="selectedFace" :read-only="readOnly"
           @close="select(undefined)" @save="onSheetSave" @remove="onSheetRemove"
         />
       </template>
       <RenumberPanel v-else-if="preview.active" class="panel" />
       <PhotoPanel
-        v-else class="panel" :selected-id="selectedId" :detecting="!!detection" @pick="pick" @hover="listHoverId = $event"
+        v-else class="panel" :selected-id="selectedId" :detecting="!!detection" :read-only="readOnly" @pick="pick" @hover="listHoverId = $event"
         @detect="detectFaces"
       />
     </div>
@@ -321,10 +350,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
           <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
       </div>
-      <PhotoPanel class="phone-panel-body" :selected-id="selectedId" :detecting="!!detection" @pick="pick" @hover="() => {}" @detect="panelOpen = false; detectFaces()" />
+      <PhotoPanel class="phone-panel-body" :selected-id="selectedId" :detecting="!!detection" :read-only="readOnly" @pick="pick" @hover="() => {}" @detect="panelOpen = false; detectFaces()" />
     </div>
     <PhoneMenu
-      v-if="compact && menuOpen" :can-replace="canReplace" :sign-out="online?.signOut" @close="menuOpen = false"
+      v-if="compact && menuOpen" :can-replace="canReplace" :sign-out="readOnly ? undefined : online?.signOut" :read-only="readOnly" @close="menuOpen = false"
       @action="onPhoneAction"
     />
   </div>
@@ -366,6 +395,15 @@ header {
 .logo { color: var(--accent); flex: 0 0 auto; }
 .app { font-weight: 700; font-size: 16px; white-space: nowrap; }
 .file { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.heading { display: flex; flex-direction: column; min-width: 0; }
+.heading .file { font-size: 13px; }
+.back {
+  flex: 0 0 auto; height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); background: var(--surface); border-radius: 8px;
+  display: flex; align-items: center; gap: 6px; font: inherit; font-size: 14px; color: var(--ink); cursor: pointer;
+}
+.back:hover { background: var(--surface-2); }
+.read-only-note { font-size: 13px; color: var(--muted); }
+header.phone.with-back { padding-left: 4px; }
 .unsaved { font-size: 12px; color: var(--unnamed-ink); background: var(--unnamed-soft); padding: 3px 8px; border-radius: 10px; white-space: nowrap; }
 .preview-banner { font-size: 14px; font-weight: 600; color: var(--accent-strong); background: var(--accent-soft); padding: 8px 14px; border-radius: 8px; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

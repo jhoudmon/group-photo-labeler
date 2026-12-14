@@ -1,11 +1,13 @@
 <script setup lang="ts">
-// Panneau de droite : titre, date et lieu de la photo, puis la liste des visages (recherche, filtre « sans nom »)
+// Panneau de droite : titre, date et lieu de la photo, puis la liste des visages (recherche, filtre « sans nom »).
+// En consultation (`readOnly`) : titre, date et lieu affichés sans champ de saisie, pas de détection
 import { computed, ref } from 'vue';
 import { changed, dateValue, session } from '../state/session';
+import { formatDateLong } from '../domain/date';
 import { normalize } from '../domain/names';
 import { DETECTION_NOTICE, online } from '../online';
 
-defineProps<{ selectedId?: number; detecting?: boolean }>();
+defineProps<{ selectedId?: number; detecting?: boolean; readOnly?: boolean }>();
 const emit = defineEmits<{ pick: [id: number]; hover: [id: number | undefined]; detect: [] }>();
 
 const search = ref('');
@@ -27,6 +29,13 @@ const listed = computed(() => {
     });
 });
 
+/** Consultation : la date en toutes lettres, le lieu en une ligne */
+const shownDate = computed(() => {
+    const value = dateValue();
+    return value.ok && value.xmp ? formatDateLong(value.xmp) : '';
+});
+const shownPlace = computed(() => [session.location.sublocation, session.location.city, session.location.country].filter(Boolean).join(', '));
+
 const dateError = computed(() => {
     const value = dateValue();
     return value.ok ? '' : value.message;
@@ -35,7 +44,15 @@ const dateError = computed(() => {
 
 <template>
   <aside class="panel">
-    <section class="photo">
+    <section v-if="readOnly" class="photo">
+      <h2>La photo</h2>
+      <dl class="facts">
+        <template v-if="session.title"><dt>Titre</dt><dd>{{ session.title }}</dd></template>
+        <template v-if="shownDate"><dt>Date du cliché</dt><dd>{{ shownDate }}</dd></template>
+        <template v-if="shownPlace"><dt>Lieu</dt><dd>{{ shownPlace }}</dd></template>
+      </dl>
+    </section>
+    <section v-else class="photo">
       <h2>La photo</h2>
       <div class="field">
         <label for="titre">Titre</label>
@@ -90,7 +107,8 @@ const dateError = computed(() => {
             <svg v-if="face.link" role="img" aria-label="Avec lien" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="link"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" /></svg>
           </button>
         </li>
-        <li v-if="session.faces.length === 0" class="empty">
+        <li v-if="session.faces.length === 0 && readOnly" class="empty">Aucun visage.</li>
+        <li v-else-if="session.faces.length === 0" class="empty">
           <p>Aucun visage. Cliquez sur un visage de la photo pour l’ajouter, ou laissez l’outil les chercher.</p>
           <button v-if="!detecting" type="button" class="detect" :title="online ? DETECTION_NOTICE : undefined" @click="emit('detect')">
             Détecter les visages
@@ -110,6 +128,9 @@ const dateError = computed(() => {
 }
 section { display: flex; flex-direction: column; gap: 12px; }
 h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.facts { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 14px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .field { display: flex; flex-direction: column; gap: 6px; flex: 3 1 0; min-width: 0; }
 .field.small { flex: 2 1 0; }
 .pair { display: flex; gap: 10px; }

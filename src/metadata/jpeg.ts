@@ -14,7 +14,7 @@ export interface JpegFile {
     tail: Uint8Array;
 }
 
-const APP1 = 0xe1;
+export const APP1 = 0xe1;
 const SOS = 0xda;
 const EOI = 0xd9;
 const XMP_HEADER = ascii('http://ns.adobe.com/xap/1.0/\0');

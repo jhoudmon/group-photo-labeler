@@ -1,12 +1,14 @@
 <script setup lang="ts">
-// Accueil : déposer ou choisir une photo
+// Accueil : déposer ou choisir une photo ; en ligne, fabriquer un lien de consultation d'un partage Immich
 import { ref } from 'vue';
+import LinkDialog from '../consultation/LinkDialog.vue';
 import { droppedFile } from '../io/files';
 import type { OpenedFile } from '../state/session';
 import { online } from '../online';
 
 const emit = defineEmits<{ choose: []; dropped: [file: OpenedFile] }>();
 const over = ref(false);
+const linkDialog = ref(false);
 
 async function onDrop(event: DragEvent) {
     over.value = false;
@@ -45,6 +47,14 @@ async function onDrop(event: DragEvent) {
         <button type="button" class="primary" @click="emit('choose')">Choisir une photo</button>
         <span class="formats">JPEG ou PNG</span>
       </div>
+      <div v-if="online?.consultation" class="share">
+        <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="logo"><path d="M10 14a4 4 0 0 0 5.6 0l3-3a4 4 0 0 0-5.6-5.6l-1 1" /><path d="M14 10a4 4 0 0 0-5.6 0l-3 3a4 4 0 0 0 5.6 5.6l1-1" /></svg>
+        <div class="share-text">
+          <span class="share-title">Montrer un album à quelqu’un</span>
+          <span>À partir d’un lien de partage Immich, un lien pour voir les photos de groupe et leurs noms, sans rien pouvoir modifier.</span>
+        </div>
+        <button type="button" class="outline" @click="linkDialog = true">Lien de consultation…</button>
+      </div>
       <div class="privacy">
         <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
         <p v-if="online">
@@ -62,6 +72,7 @@ async function onDrop(event: DragEvent) {
         </ol>
       </div>
     </main>
+    <LinkDialog v-if="linkDialog && online?.consultation" :relay="online.consultation" @close="linkDialog = false" />
   </div>
 </template>
 
@@ -91,6 +102,17 @@ h1 { margin: 0; font-size: 34px; line-height: 1.2; }
   font: inherit; font-size: 16px; font-weight: 600; cursor: pointer;
 }
 .primary:hover { background: var(--accent-strong); }
+.share {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 16px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 16px; padding: 20px 24px;
+}
+.share-text { flex: 1 1 260px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+.share-title { font-size: 16px; font-weight: 600; color: var(--ink); }
+.outline {
+  height: 44px; padding: 0 18px; border: 1px solid var(--accent); border-radius: 10px; background: var(--surface);
+  color: var(--accent); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.outline:hover { background: var(--accent-soft); }
 .privacy { display: flex; gap: 12px; align-items: flex-start; background: var(--accent-soft); border-radius: 12px; padding: 16px 18px; color: var(--accent-ink); }
 .privacy svg { flex: 0 0 auto; }
 .privacy p { margin: 0; font-size: 14px; line-height: 1.55; }

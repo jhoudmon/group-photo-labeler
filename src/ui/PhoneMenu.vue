@@ -1,12 +1,12 @@
 <script setup lang="ts">
 // Téléphone : menu ⋮ de la visionneuse, en panneau du bas (les actions de la barre de l'ordinateur, sauf Renuméroter,
-// travail d'ordinateur)
+// travail d'ordinateur) ; en consultation (`readOnly`), la photo et les visages, et les exports seulement
 import { onBeforeUnmount, onMounted } from 'vue';
 
 export type PhoneAction = 'panel' | 'open' | 'detect' | 'merge' | 'numbered' | 'captioned' | 'save' | 'copy';
 
 /** Adresse de déconnexion (version en ligne seulement) : dernière ligne du menu */
-defineProps<{ canReplace: boolean; signOut?: string }>();
+defineProps<{ canReplace: boolean; signOut?: string; readOnly?: boolean }>();
 const emit = defineEmits<{ action: [action: PhoneAction]; close: [] }>();
 
 function choose(action: PhoneAction) {
@@ -28,16 +28,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
     <nav class="menu" aria-label="Menu de la photo">
       <span class="grip" aria-hidden="true" />
       <button type="button" @click="choose('panel')">La photo et les visages</button>
-      <span class="group">Visages</span>
-      <button type="button" @click="choose('detect')">Détecter les visages</button>
-      <button type="button" @click="choose('merge')">Ajouter les visages d’une autre photo…</button>
+      <template v-if="!readOnly">
+        <span class="group">Visages</span>
+        <button type="button" @click="choose('detect')">Détecter les visages</button>
+        <button type="button" @click="choose('merge')">Ajouter les visages d’une autre photo…</button>
+      </template>
       <span class="group">Exporter</span>
       <button type="button" @click="choose('numbered')">Photo numérotée</button>
       <button type="button" @click="choose('captioned')">Photo légendée</button>
-      <span class="group">Fichier</span>
-      <button type="button" @click="choose('open')">Ouvrir une autre photo…</button>
-      <button v-if="canReplace" type="button" @click="choose('save')">Enregistrer</button>
-      <button type="button" @click="choose('copy')">Enregistrer une copie</button>
+      <template v-if="!readOnly">
+        <span class="group">Fichier</span>
+        <button type="button" @click="choose('open')">Ouvrir une autre photo…</button>
+        <button v-if="canReplace" type="button" @click="choose('save')">Enregistrer</button>
+        <button type="button" @click="choose('copy')">Enregistrer une copie</button>
+      </template>
       <a v-if="signOut" class="sign-out" :href="signOut">Se déconnecter</a>
     </nav>
   </div>

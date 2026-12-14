@@ -3,7 +3,8 @@
 // ajout d'un visage (clic sur un endroit libre, ou Maj + glisser pour tracer son cadre ; appui long au toucher),
 // déplacement et redimensionnement du visage choisi, saisie de son nom.
 // Sur téléphone (`compact`) : toucher un endroit libre n'ajoute rien (on y déplace la photo), seul l'appui long ajoute ;
-// la saisie se fait dans le panneau du bas (FaceSheet), géré par la visionneuse
+// la saisie se fait dans le panneau du bas (FaceSheet), géré par la visionneuse.
+// En consultation (`readOnly`) : rien ne s'ajoute, ne se déplace ni ne se saisit ; un visage touché montre son nom
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { addFace, moveFace, nextUnnamed, removeFace, session, updateFace, type EditFace } from '../state/session';
 import type { ViewportControl } from './viewport';
@@ -14,7 +15,7 @@ import { moveSelected, preview, proposal, rowColor, toggleSelected } from '../st
 import { fitNewFace } from '../state/autoFrame';
 
 /** hoverId : visage survolé dans la liste de droite */
-const props = defineProps<{ viewport: ViewportControl; selectedId?: number; hoverId?: number; compact?: boolean }>();
+const props = defineProps<{ viewport: ViewportControl; selectedId?: number; hoverId?: number; compact?: boolean; readOnly?: boolean }>();
 const emit = defineEmits<{ select: [id: number | undefined] }>();
 
 const frame = ref<HTMLDivElement>();
@@ -34,6 +35,11 @@ const HANDLES_FROM = 48;
 const hovered = ref<number>();
 
 const selected = computed(() => session.faces.find(f => f.id === props.selectedId));
+/** Lien d'un visage, ouvrable seulement s'il mène à une page web */
+const selectedLink = computed(() => {
+    const link = selected.value?.link.trim() ?? '';
+    return /^https?:\/\/\S+$/i.test(link) ? link : '';
+});
 
 function screenRect(face: EditFace) {
     const w = face.area.w * view.imageWidth * view.scale;
@@ -85,7 +91,7 @@ const shownFaces = computed(() => session.faces
             hidden: mode === 'none' && !highlighted,
             thin: !highlighted && rect.height < THIN_BELOW,
             // au doigt, les poignées cacheraient un petit visage : on zoome d'abord pour redimensionner
-            handles: isSelected && (!props.compact || Math.min(rect.width, rect.height) >= HANDLES_FROM),
+            handles: isSelected && !props.readOnly && (!props.compact || Math.min(rect.width, rect.height) >= HANDLES_FROM),
             showNumber: highlighted || mode === 'numbers' || mode === 'names',
             showName: highlighted || (mode === 'names' && rect.height >= NAME_FROM),
             style,
@@ -230,6 +236,8 @@ function onPointerDown(event: PointerEvent, face?: EditFace, corner?: string) {
     }
     if (preview.active) {
         gesture.value = { kind: 'pan', startX: p.x, startY: p.y, lastX: p.x, lastY: p.y, moved: false, face };
+    } else if (props.readOnly) {
+        gesture.value = { kind: 'pan', startX: p.x, startY: p.y, lastX: p.x, lastY: p.y, moved: false, face };
     } else if (corner && face) {
         gesture.value = { kind: 'resize', face, corner, area: { ...face.area } };
     } else if (event.shiftKey) {
@@ -372,7 +380,7 @@ function clickOnPhoto(x: number, y: number) {
         closeEditor();
         return;
     }
-    if (props.compact) {
+    if (props.compact || props.readOnly) {
         return;
     }
     const point = props.viewport.toImage(x, y);
@@ -535,9 +543,25 @@ defineExpose({ applyEditor });
     </template>
 
     <FaceEditor
-      v-if="selected && !preview.active && !compact" ref="editor" :face="selected" :style="editorStyle"
+      v-if="selected && !preview.active && !compact && !readOnly" ref="editor" :face="selected" :style="editorStyle"
       @next="onNext" @skip="onSkip" @close="onClose" @remove="onRemove"
     />
+    <section
+      v-if="selected && !compact && readOnly" class="face-card" :style="editorStyle" :aria-label="`Visage ${selected.number}`"
+      @pointerdown.stop @dblclick.stop @wheel.stop
+    >
+      <div class="who">
+        <span class="card-number">{{ selected.number }}</span>
+        <div class="card-text">
+          <span class="card-name" :class="{ unnamed: !selected.name }">{{ selected.name || 'Sans nom' }}</span>
+          <span v-if="selected.row" class="card-row">Rang {{ selected.row }}</span>
+        </div>
+        <button type="button" class="card-close" aria-label="Fermer" @click="emit('select', undefined)">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </div>
+      <a v-if="selectedLink" class="card-link" :href="selectedLink" target="_blank" rel="noopener noreferrer">Ouvrir la fiche</a>
+    </section>
 
     <div class="zoom" :class="{ compact }" @pointerdown.stop @dblclick.stop>
       <button type="button" aria-label="Réduire le zoom" @click="viewport.zoomBy(1 / 1.6)">−</button>
@@ -563,6 +587,9 @@ defineExpose({ applyEditor });
     <div class="hint" @pointerdown.stop>
       <template v-if="preview.active">
         Le fil relie les visages d’un rang dans l’ordre des numéros · <strong>Clic</strong> : changer un visage de rang · Zoomez pour lire les numéros
+      </template>
+      <template v-else-if="readOnly">
+        <strong>Glisser</strong> : déplacer · <strong>Clic sur un visage</strong> : voir son nom
       </template>
       <template v-else>
         <strong>Glisser</strong> : déplacer · <strong>Clic</strong> : ajouter un visage · <strong>Maj + glisser</strong> : tracer un cadre
@@ -635,6 +662,24 @@ defineExpose({ applyEditor });
 .row-buttons button:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
 .row-buttons button:disabled { opacity: 0.45; cursor: default; }
 .row-hint { font-size: 12px; color: var(--muted); }
+.face-card {
+  position: absolute; z-index: 5; width: 320px; box-sizing: border-box; background: var(--surface); border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35); padding: 12px 8px 12px 14px; display: flex; flex-direction: column; gap: 10px; cursor: auto;
+}
+.face-card .who { display: flex; align-items: center; gap: 12px; }
+.card-number {
+  flex: 0 0 auto; min-width: 34px; height: 34px; padding: 0 6px; box-sizing: border-box; border-radius: 17px;
+  display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; background: var(--selected);
+}
+.card-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.card-name { font-size: 17px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.card-name.unnamed { color: var(--unnamed-ink); font-style: italic; font-weight: 600; }
+.card-row { font-size: 13px; color: var(--muted); }
+.card-close {
+  flex: 0 0 auto; width: 40px; height: 40px; border: 0; background: transparent; border-radius: 8px; color: var(--muted);
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.card-link { margin-right: 6px; min-height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--accent); color: #fff; font-weight: 600; font-size: 14px; text-decoration: none; }
 .drawing { position: absolute; border: 2px dashed var(--selected); background: rgba(242, 179, 61, 0.12); pointer-events: none; }
 .zoom {
   position: absolute; left: 16px; bottom: 16px; display: flex; align-items: center; gap: 2px;
