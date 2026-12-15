@@ -5,7 +5,7 @@ import { parsePng } from '../src/metadata/png';
 import { CONSULTATION_TAG_ID, readConsultation } from '../src/consultation/declaration';
 import { Relay, RelayError, XMP_BATCH, linkFragment, shareFromFragment } from '../src/consultation/relay';
 import { facesCount, fileNameFor, photoDetails, photoTitle } from '../src/consultation/summary';
-import { fuseFaces, immichFace, SAME_FACE } from '../src/domain/immichFaces';
+import { fuseFaces, immichFace } from '../src/domain/immichFaces';
 import { ONLINE_TAG_ID, readOnline } from '../src/online';
 import { fixture } from './helpers';
 
@@ -221,13 +221,25 @@ describe('visages d’Immich', () => {
         expect(fuseFaces(faces, [])).toBe(faces);
     });
 
-    it('un visage ne sert qu’une fois, au plus fort recouvrement', () => {
+    it('un visage ne sert qu’une fois, aux centres les plus proches', () => {
         const fused = fuseFaces([tool(0.2, 0.3, 'Proche')], [immich('a', 0.21, 0.3, ''), immich('b', 0.2, 0.3, '')]);
         expect(fused.map(f => [f.immichId, f.name])).toEqual([['a', ''], ['b', 'Proche']]);
     });
 
-    it('recouvrement insuffisant : deux visages distincts', () => {
-        const fused = fuseFaces([tool(0.2, 0.3, 'Voisin')], [immich('a', 0.2 + 0.04 * (1 - SAME_FACE), 0.3, '')]);
+    it('grand cadre (digiKam, outil) autour du cadre serré d’Immich : le même visage', () => {
+        const large = { area: { x: 0.205, y: 0.31, w: 0.1, h: 0.14 }, name: 'digiKam', number: 1, row: 1, link: '' };
+        const fused = fuseFaces([large], [immich('a', 0.2, 0.3, '')]);
+        expect(fused.map(f => [f.immichId, f.name])).toEqual([['a', 'digiKam']]);
+    });
+
+    it('grand cadre qui touche le centre d’un voisin : deux visages distincts', () => {
+        const large = { area: { x: 0.2, y: 0.3, w: 0.1, h: 0.14 }, name: 'Voisin', number: 1, row: 1, link: '' };
+        const fused = fuseFaces([large], [immich('a', 0.24, 0.3, '')]);
+        expect(fused).toHaveLength(2);
+    });
+
+    it('centres hors de l’autre cadre : deux visages distincts', () => {
+        const fused = fuseFaces([tool(0.2, 0.3, 'Voisin')], [immich('a', 0.23, 0.3, '')]);
         expect(fused).toHaveLength(2);
     });
 
