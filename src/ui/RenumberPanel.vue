@@ -1,15 +1,17 @@
 <script setup lang="ts">
 // Panneau de l'aperçu de la renumérotation : avertissement, récapitulatif des rangs, Annuler / Appliquer
 import { applyRenumber, cancelRenumber, focusRow, preview, recomputeRows, rowSummaries } from '../state/renumber';
+import { session } from '../state/session';
 </script>
 
 <template>
   <aside class="panel">
     <div class="intro">
-      <h2>Renuméroter</h2>
+      <h2>{{ session.immich ? 'Rangs' : 'Renuméroter' }}</h2>
       <p>Les visages sont numérotés rang par rang, de haut en bas, puis de gauche à droite. Vérifiez chaque rang avant d’appliquer.</p>
+      <p v-if="session.immich">Les rangs corrigés sont gardés par l’outil à l’enregistrement ; les numéros les suivent à chaque ouverture.</p>
     </div>
-    <div class="warning">
+    <div v-if="!session.immich" class="warning">
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z" /><path d="M12 10v5" /><path d="M12 18v.5" /></svg>
       <p>Les numéros déjà communiqués (photo numérotée envoyée) ne correspondront plus.</p>
     </div>

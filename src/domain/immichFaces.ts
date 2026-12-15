@@ -9,6 +9,10 @@ export interface ImmichFace {
     id: string;
     area: Area;
     name: string;
+    /** Rang corrigé dans l'outil, gardé par faceDetector (Immich n'a pas de rang) ; sinon calculé */
+    row?: number;
+    /** Personne d'Immich du visage (nommée ou non) ; outil d'édition seulement */
+    person?: string;
 }
 
 export interface FusedFace extends Face {
@@ -35,7 +39,29 @@ export function fuseFaces(tool: Face[], immich: ImmichFace[]): FusedFace[] {
     if (immich.length === 0) {
         return tool;
     }
-    // Paires des centres les plus proches aux plus éloignés : chaque visage ne sert qu'une fois
+    const toolFor = matchFaces(tool, immich);
+    const matched = new Set(toolFor.values());
+    const fromImmich: FusedFace[] = immich.map((face, i) => {
+        const same = toolFor.has(i) ? tool[toolFor.get(i)!] : undefined;
+        return {
+            area: face.area,
+            name: face.name.trim() || same?.name.trim() || '',
+            link: same?.link,
+            row: face.row,
+            immichId: face.id,
+        };
+    });
+    const toolOnly: FusedFace[] = tool
+        .filter((_, t) => !matched.has(t))
+        .map(face => ({ area: face.area, name: face.name, link: face.link }));
+    return [...fromImmich, ...toolOnly];
+}
+
+/**
+ * Visage de l'outil (indice) qui désigne le même visage que chaque visage d'Immich (indice), s'il y en a un : paires
+ * des centres les plus proches aux plus éloignés, chaque visage ne servant qu'une fois
+ */
+export function matchFaces(tool: Face[], immich: ImmichFace[]): Map<number, number> {
     const pairs: { t: number; i: number; distance: number }[] = [];
     tool.forEach((face, t) => immich.forEach((other, i) => {
         if (sameFace(face.area, other.area)) {
@@ -51,26 +77,33 @@ export function fuseFaces(tool: Face[], immich: ImmichFace[]): FusedFace[] {
             matched.add(t);
         }
     }
-    const fromImmich: FusedFace[] = immich.map((face, i) => {
-        const same = toolFor.has(i) ? tool[toolFor.get(i)!] : undefined;
-        return {
-            area: face.area,
-            name: face.name.trim() || same?.name.trim() || '',
-            link: same?.link,
-            immichId: face.id,
-        };
-    });
-    const toolOnly: FusedFace[] = tool
-        .filter((_, t) => !matched.has(t))
-        .map(face => ({ area: face.area, name: face.name, link: face.link }));
-    return [...fromImmich, ...toolOnly];
+    return toolFor;
 }
 
-/** Visage rendu par le relais (cadre : coin haut gauche, largeur, hauteur, de 0 à 1) en zone centrée */
-export function immichFace(relayed: { id: string; x: number; y: number; largeur: number; hauteur: number; nom: string }): ImmichFace {
+/** Visage tel que le rend le serveur : cadre (coin haut gauche, largeur, hauteur, de 0 à 1), nom, rang gardé */
+export interface RelayedFace {
+    id: string;
+    x: number;
+    y: number;
+    largeur: number;
+    hauteur: number;
+    nom: string;
+    rang?: number | null;
+    personne?: string | null;
+}
+
+/** Visage rendu par le serveur en zone centrée */
+export function immichFace(relayed: RelayedFace): ImmichFace {
     return {
         id: relayed.id,
         area: { x: relayed.x + relayed.largeur / 2, y: relayed.y + relayed.hauteur / 2, w: relayed.largeur, h: relayed.hauteur },
         name: relayed.nom ?? '',
+        ...(typeof relayed.rang === 'number' ? { row: relayed.rang } : {}),
+        ...(typeof relayed.personne === 'string' ? { person: relayed.personne } : {}),
     };
+}
+
+/** Zone centrée ramenée au cadre attendu par le serveur (coin haut gauche, largeur, hauteur) */
+export function toRelayedFrame(area: Area): { x: number; y: number; largeur: number; hauteur: number } {
+    return { x: area.x - area.w / 2, y: area.y - area.h / 2, largeur: area.w, hauteur: area.h };
 }

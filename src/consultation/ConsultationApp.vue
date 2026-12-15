@@ -72,7 +72,7 @@ async function load() {
         }
         photos.value = named.map(photo => ({
             id: photo.id,
-            title: photoTitle(photo.metadata),
+            title: photoTitle(photo),
             details: photoDetails(photo.metadata),
             faces: facesCount(photo),
         }));
@@ -124,8 +124,10 @@ async function open(id: string) {
     opening.value = id;
     try {
         const bytes = await relay.value!.original(id);
-        await openPhoto({ name: fileNameFor(photo.metadata), bytes }, photo.immich);
-        // rien n'est modifiable : des numéros complétés à l'ouverture ne sont pas une modification
+        await openPhoto({ name: fileNameFor(photo.title), bytes }, photo.immich);
+        // titre d'Immich, qui fait foi ; rien n'est modifiable : des numéros complétés à l'ouverture ne sont pas une
+        // modification
+        session.title = photo.title;
         session.dirty = false;
         phase.value = 'photo';
     } catch (error) {

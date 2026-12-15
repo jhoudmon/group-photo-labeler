@@ -4,8 +4,9 @@ import { formatDateLong } from '../domain/date';
 import type { PhotoMetadata } from '../metadata';
 import type { FacesPhoto, ShareDetails } from './relay';
 
-export function photoTitle(metadata: PhotoMetadata): string {
-    return metadata.title.trim() || 'Photo sans titre';
+/** Titre d'une photo du partage : la description d'Immich, sinon le titre enregistré dans la photo */
+export function photoTitle(photo: { title: string }): string {
+    return photo.title.trim() || 'Photo sans titre';
 }
 
 /** Date en toutes lettres et lieu : « 14 juin 1958 · Laval » */
@@ -40,8 +41,8 @@ export function longDay(iso: string): string {
 }
 
 /** Nom de fichier tiré du titre de la photo, pour ses exports (le visiteur ne connaît pas le fichier d'origine) */
-export function fileNameFor(metadata: PhotoMetadata): string {
-    const stem = metadata.title
+export function fileNameFor(title: string): string {
+    const stem = title
         .normalize('NFD').replace(/[̀-ͯ]/g, '')
         .replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase().slice(0, 60);
     return `${stem || 'photo-de-groupe'}.jpg`;

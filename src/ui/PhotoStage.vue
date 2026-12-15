@@ -9,6 +9,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { addFace, moveFace, nextUnnamed, removeFace, session, updateFace, type EditFace } from '../state/session';
 import type { ViewportControl } from './viewport';
 import FaceEditor from './FaceEditor.vue';
+import ImmichFaceEditor from '../edition/ImmichFaceEditor.vue';
 import MiniMap from './MiniMap.vue';
 import { DISPLAY_MODES, displayMode } from './display';
 import { moveSelected, preview, proposal, rowColor, toggleSelected } from '../state/renumber';
@@ -91,7 +92,7 @@ const shownFaces = computed(() => session.faces
             hidden: mode === 'none' && !highlighted,
             thin: !highlighted && rect.height < THIN_BELOW,
             // au doigt, les poignées cacheraient un petit visage : on zoome d'abord pour redimensionner
-            handles: isSelected && !props.readOnly && (!props.compact || Math.min(rect.width, rect.height) >= HANDLES_FROM),
+            handles: isSelected && !props.readOnly && !face.locked && (!props.compact || Math.min(rect.width, rect.height) >= HANDLES_FROM),
             showNumber: highlighted || mode === 'numbers' || mode === 'names',
             showName: highlighted || (mode === 'names' && rect.height >= NAME_FROM),
             style,
@@ -238,11 +239,11 @@ function onPointerDown(event: PointerEvent, face?: EditFace, corner?: string) {
         gesture.value = { kind: 'pan', startX: p.x, startY: p.y, lastX: p.x, lastY: p.y, moved: false, face };
     } else if (props.readOnly) {
         gesture.value = { kind: 'pan', startX: p.x, startY: p.y, lastX: p.x, lastY: p.y, moved: false, face };
-    } else if (corner && face) {
+    } else if (corner && face && !face.locked) {
         gesture.value = { kind: 'resize', face, corner, area: { ...face.area } };
     } else if (event.shiftKey) {
         gesture.value = { kind: 'draw', startX: p.x, startY: p.y, x: p.x, y: p.y };
-    } else if (face && face.id === props.selectedId) {
+    } else if (face && face.id === props.selectedId && !face.locked) {
         gesture.value = { kind: 'move', face, startX: p.x, startY: p.y, area: { ...face.area }, moved: false };
     } else {
         const pan: Gesture = { kind: 'pan', startX: p.x, startY: p.y, lastX: p.x, lastY: p.y, moved: false, face };
@@ -507,7 +508,7 @@ defineExpose({ applyEditor });
 
     <div
       v-for="item in shownFaces" :key="item.face.id" class="face"
-      :class="{ unnamed: !item.face.name && !preview.active, selected: item.isSelected, highlighted: item.highlighted, hidden: item.hidden, thin: item.thin, chosen: item.chosen, dimmed: item.dimmed, preview: preview.active }"
+      :class="{ unnamed: !item.face.name && !preview.active, pending: !!session.immich && !item.face.locked && !item.face.fromFile && !preview.active, 'from-file': !!session.immich && !!item.face.fromFile && !item.face.locked && !preview.active, selected: item.isSelected, highlighted: item.highlighted, hidden: item.hidden, thin: item.thin, chosen: item.chosen, dimmed: item.dimmed, preview: preview.active }"
       :style="item.style"
       @pointerdown.stop="onPointerDown($event, item.face)"
       @pointerenter="hovered = item.face.id" @pointerleave="hovered === item.face.id && (hovered = undefined)"
@@ -543,8 +544,12 @@ defineExpose({ applyEditor });
     </template>
 
     <FaceEditor
-      v-if="selected && !preview.active && !compact && !readOnly" ref="editor" :face="selected" :style="editorStyle"
+      v-if="selected && !preview.active && !compact && !readOnly && !session.immich" ref="editor" :face="selected" :style="editorStyle"
       @next="onNext" @skip="onSkip" @close="onClose" @remove="onRemove"
+    />
+    <ImmichFaceEditor
+      v-if="selected && !preview.active && !compact && session.immich" :face="selected" :style="editorStyle"
+      @close="emit('select', undefined)" @remove="onRemove"
     />
     <section
       v-if="selected && !compact && readOnly" class="face-card" :style="editorStyle" :aria-label="`Visage ${selected.number}`"
@@ -591,6 +596,9 @@ defineExpose({ applyEditor });
       <template v-else-if="readOnly">
         <strong>Glisser</strong> : déplacer · <strong>Clic sur un visage</strong> : voir son nom
       </template>
+      <template v-else-if="session.immich">
+        <strong>Clic</strong> : ajouter un visage · <strong>Maj + glisser</strong> : tracer un cadre · Les visages d’Immich ne se déplacent pas
+      </template>
       <template v-else>
         <strong>Glisser</strong> : déplacer · <strong>Clic</strong> : ajouter un visage · <strong>Maj + glisser</strong> : tracer un cadre
       </template>
@@ -617,6 +625,9 @@ defineExpose({ applyEditor });
 .face.hidden, .face.hidden.unnamed { border-color: transparent; }
 .face.highlighted:not(.selected) { border-width: 3px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); z-index: 1; }
 .face.unnamed { border-color: var(--unnamed); }
+/* photo d'Immich : visage ajouté, pas encore enregistré ; visage venu du fichier, absent d'Immich */
+.face.pending { border-style: dashed; border-color: #f2c94c; }
+.face.from-file { border-style: dashed; border-color: #b39ddb; }
 .face.selected { border: 3px solid var(--selected); cursor: move; z-index: 2; }
 .badge {
   position: absolute; left: -12px; top: -12px; min-width: 24px; height: 24px; padding: 0 5px; box-sizing: border-box;

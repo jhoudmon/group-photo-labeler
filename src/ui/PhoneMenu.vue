@@ -6,7 +6,7 @@ import { onBeforeUnmount, onMounted } from 'vue';
 export type PhoneAction = 'panel' | 'open' | 'detect' | 'merge' | 'numbered' | 'captioned' | 'save' | 'copy';
 
 /** Adresse de déconnexion (version en ligne seulement) : dernière ligne du menu */
-defineProps<{ canReplace: boolean; signOut?: string; readOnly?: boolean }>();
+defineProps<{ canReplace: boolean; signOut?: string; readOnly?: boolean; immich?: boolean }>();
 const emit = defineEmits<{ action: [action: PhoneAction]; close: [] }>();
 
 function choose(action: PhoneAction) {
@@ -28,7 +28,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
     <nav class="menu" aria-label="Menu de la photo">
       <span class="grip" aria-hidden="true" />
       <button type="button" @click="choose('panel')">La photo et les visages</button>
-      <template v-if="!readOnly">
+      <template v-if="immich">
+        <span class="group">Visages</span>
+        <button type="button" @click="choose('detect')">Détecter les visages</button>
+      </template>
+      <template v-else-if="!readOnly">
         <span class="group">Visages</span>
         <button type="button" @click="choose('detect')">Détecter les visages</button>
         <button type="button" @click="choose('merge')">Ajouter les visages d’une autre photo…</button>
@@ -36,7 +40,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
       <span class="group">Exporter</span>
       <button type="button" @click="choose('numbered')">Photo numérotée</button>
       <button type="button" @click="choose('captioned')">Photo légendée</button>
-      <template v-if="!readOnly">
+      <template v-if="immich">
+        <span class="group">Immich</span>
+        <button type="button" @click="choose('save')">Enregistrer dans Immich</button>
+      </template>
+      <template v-else-if="!readOnly">
         <span class="group">Fichier</span>
         <button type="button" @click="choose('open')">Ouvrir une autre photo…</button>
         <button v-if="canReplace" type="button" @click="choose('save')">Enregistrer</button>

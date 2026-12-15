@@ -3,7 +3,8 @@
 
 /**
  * Identifiant de la balise de déclaration :
- * <script type="application/json" id="…">{"detection": "…", "signOut": "…", "consultation": "…"}</script>
+ * <script type="application/json" id="…">{"detection": "…", "signOut": "…", "consultation": "…", "edition": "…",
+ * "immich": "https://…"}</script>
  */
 export const ONLINE_TAG_ID = 'photos-de-groupe-en-ligne';
 
@@ -14,11 +15,28 @@ export interface Online {
     signOut: string;
     /** Adresse du relais de consultation, si le site le propose : fabrication des liens de consultation */
     consultation?: string;
+    /** Adresse de l'édition des photos d'Immich (compléter les visages), pour la personne qui partage seulement */
+    edition?: string;
+    /** Adresse publique d'Immich, avec l'édition : liens « Nommer ou corriger dans Immich » */
+    immich?: string;
 }
 
 /** Une adresse du site lui-même (« /… »), jamais d'un autre site */
 export function sameSite(value: unknown): value is string {
     return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && !value.includes('\\');
+}
+
+/** Adresse https d'un site (Immich), sans chemin ni paramètre */
+function publicAddress(value: unknown): value is string {
+    if (typeof value !== 'string') {
+        return false;
+    }
+    try {
+        const url = new URL(value);
+        return url.protocol === 'https:' && url.origin === value && !url.username;
+    } catch {
+        return false;
+    }
 }
 
 /** Déclaration lue dans la page ; undefined pour la version locale, ou si la balise est mal formée */
@@ -29,9 +47,15 @@ export function readOnline(doc: Document): Online | undefined {
     }
     try {
         const declared = JSON.parse(tag.textContent ?? '');
-        const consultation = declared?.consultation;
-        if (sameSite(declared?.detection) && sameSite(declared?.signOut) && (consultation === undefined || sameSite(consultation))) {
-            return { detection: declared.detection, signOut: declared.signOut, ...(consultation ? { consultation } : {}) };
+        const { consultation, edition, immich } = declared ?? {};
+        const optional = (value: unknown) => value === undefined || sameSite(value);
+        if (sameSite(declared?.detection) && sameSite(declared?.signOut) && optional(consultation) && optional(edition)
+            && (immich === undefined || publicAddress(immich))) {
+            return {
+                detection: declared.detection, signOut: declared.signOut,
+                ...(consultation ? { consultation } : {}),
+                ...(edition && immich ? { edition, immich } : {}),
+            };
         }
     } catch {
         // balise illisible : version locale

@@ -3,7 +3,8 @@
 // Sur téléphone : en-tête compact et menu ⋮, photo en plein écran, panneau du bas pour le visage touché,
 // « La photo et les visages » en plein écran.
 // En consultation (`readOnly`) : aucun geste de modification ; exports seulement, et « Toutes les photos » (`back`)
-// pour revenir à la planche d'un album
+// pour revenir à la planche d'un album. Photo d'Immich ouverte dans l'outil (`session.immich`) : visages d'Immich
+// verrouillés, visages ajoutés, « Rangs… », « Enregistrer dans Immich » ; ni titre, date ou lieu, ni fichier à enregistrer
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { dateValue, displayMetadata, markSaved, mergeFrom, removeFace, savedBytes, session, updateFace } from '../state/session';
 import { compact } from './layout';
@@ -22,12 +23,38 @@ import { captionedPhoto, numberedPhoto } from '../io/exports';
 import { exportName } from '../domain/caption';
 import { detectAllFaces } from '../state/autoFrame';
 import { DETECTION_NOTICE, online } from '../online';
+import ImmichFaceEditor from '../edition/ImmichFaceEditor.vue';
+import SaveDialog from '../edition/SaveDialog.vue';
+import { immichChanges } from '../state/session';
 
 const props = defineProps<{ readOnly?: boolean; back?: boolean }>();
-const emit = defineEmits<{ open: []; back: [] }>();
+const emit = defineEmits<{ open: []; back: []; home: [] }>();
 
 /** Nom de la photo : son titre en consultation (le visiteur ne connaît pas le fichier), son fichier sinon */
-const heading = computed(() => (props.readOnly ? session.title || 'Photo de groupe' : session.title || session.file?.name));
+const heading = computed(() => (props.readOnly ? session.title || 'Photo de groupe'
+    : session.immich ? session.title || 'Photo sans titre' : session.title || session.file?.name));
+
+/** Photo d'Immich : ce que l'enregistrement écrira, annoncé sur son bouton */
+const immichSave = computed(() => {
+    if (!session.immich) {
+        return '';
+    }
+    const { faces, moved } = immichChanges();
+    const parts = [
+        faces.length > 0 ? `${faces.length} visage${faces.length > 1 ? 's' : ''}` : '',
+        moved > 0 ? `${moved} rang${moved > 1 ? 's' : ''}` : '',
+    ].filter(Boolean);
+    return parts.length > 0 ? `Enregistrer dans Immich (${parts.join(', ')})` : 'Enregistrer dans Immich';
+});
+const saveDialog = ref(false);
+
+function openSaveDialog() {
+    applyEdits();
+    selectedId.value = undefined;
+    if (session.dirty) {
+        saveDialog.value = true;
+    }
+}
 
 const viewport = createViewport();
 const stage = ref<InstanceType<typeof PhotoStage>>();
@@ -106,7 +133,7 @@ function onPhoneAction(action: PhoneAction) {
         merge: addFromOtherPhoto,
         numbered: () => exportPhoto('numbered'),
         captioned: () => exportPhoto('captioned'),
-        save,
+        save: () => (session.immich ? openSaveDialog() : save()),
         copy: saveCopy,
     };
     actions[action]();
@@ -244,7 +271,9 @@ function onKey(event: KeyboardEvent) {
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && !preview.active) {
         event.preventDefault();
-        if (canReplace.value) {
+        if (session.immich) {
+            openSaveDialog();
+        } else if (canReplace.value) {
             save();
         } else {
             saveCopy();
@@ -298,6 +327,35 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
         <ExportMenu :busy="exporting" @export="exportPhoto" />
       </div>
     </header>
+    <header v-else-if="session.immich">
+      <div class="identity">
+        <button v-if="back" type="button" class="back" @click="emit('back')">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6" /></svg>
+          Toutes les photos
+        </button>
+        <div class="heading">
+          <span class="app">{{ heading }}</span>
+          <span class="file">Photo d’Immich · {{ subtitle }}</span>
+        </div>
+        <span v-if="session.dirty" class="unsaved">Non enregistré dans Immich</span>
+      </div>
+      <span v-if="preview.active" class="preview-banner">Aperçu des rangs — rien n’est encore modifié</span>
+      <div v-else-if="detection" class="detecting" role="status">
+        <span>Détection des visages…</span>
+        <progress aria-label="Détection en cours" />
+        <button type="button" @click="detection.stop.abort()">Arrêter</button>
+        <span class="online-note">{{ DETECTION_NOTICE }}</span>
+      </div>
+      <div v-else class="actions">
+        <button v-if="!back" type="button" @click="emit('home')">Accueil</button>
+        <button type="button" :title="DETECTION_NOTICE" @click="detectFaces">Détecter les visages</button>
+        <button type="button" :disabled="session.faces.length < 2" @click="renumber">Rangs…</button>
+        <ExportMenu :busy="exporting" @export="exportPhoto" />
+        <span class="separator" aria-hidden="true" />
+        <button type="button" class="primary" :disabled="!session.dirty" @click="openSaveDialog">{{ immichSave }}</button>
+        <a v-if="online" class="sign-out" :href="online.signOut">Se déconnecter</a>
+      </div>
+    </header>
     <header v-else>
       <div class="identity">
         <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="logo"><rect x="3" y="4" width="18" height="16" rx="2" /><rect x="7" y="8" width="4" height="5" rx="1" /><rect x="13" y="8" width="4" height="5" rx="1" /></svg>
@@ -332,8 +390,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
         :read-only="readOnly" @select="select"
       />
       <template v-if="compact">
+        <section v-if="selectedFace && session.immich" class="immich-sheet" @pointerdown.stop @wheel.stop>
+          <ImmichFaceEditor :face="selectedFace" sheet @close="select(undefined)" @remove="onSheetRemove" />
+        </section>
         <FaceSheet
-          v-if="selectedFace" ref="sheet" :face="selectedFace" :read-only="readOnly"
+          v-else-if="selectedFace" ref="sheet" :face="selectedFace" :read-only="readOnly"
           @close="select(undefined)" @save="onSheetSave" @remove="onSheetRemove"
         />
       </template>
@@ -353,9 +414,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
       <PhotoPanel class="phone-panel-body" :selected-id="selectedId" :detecting="!!detection" :read-only="readOnly" @pick="pick" @hover="() => {}" @detect="panelOpen = false; detectFaces()" />
     </div>
     <PhoneMenu
-      v-if="compact && menuOpen" :can-replace="canReplace" :sign-out="readOnly ? undefined : online?.signOut" :read-only="readOnly" @close="menuOpen = false"
-      @action="onPhoneAction"
+      v-if="compact && menuOpen" :can-replace="canReplace" :sign-out="readOnly ? undefined : online?.signOut" :read-only="readOnly"
+      :immich="!!session.immich" @close="menuOpen = false" @action="onPhoneAction"
     />
+    <SaveDialog v-if="saveDialog" @close="saveDialog = false" />
   </div>
 </template>
 
@@ -379,6 +441,11 @@ header.phone { position: relative; z-index: 10; min-height: 56px; padding: 4px 4
 .phone-detecting progress { flex: 1 1 auto; width: auto; }
 .phone-detecting .online-note { flex-basis: 100%; }
 .phone-busy { font-weight: 600; color: var(--accent-strong); }
+.immich-sheet {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; box-sizing: border-box; max-height: 85%; overflow-y: auto;
+  padding: 16px 20px calc(20px + env(safe-area-inset-bottom)); background: var(--surface); border-radius: 16px 16px 0 0;
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.3);
+}
 .phone-panel { position: fixed; inset: 0; z-index: 25; display: flex; flex-direction: column; background: var(--surface); }
 .phone-panel-head {
   flex: 0 0 auto; min-height: 56px; padding: 0 4px 0 16px; display: flex; align-items: center; justify-content: space-between;

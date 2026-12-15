@@ -21,6 +21,8 @@ export const preview = reactive({
     selected: [] as number[],
     /** Rang mis en avant (1 = haut), ou aucun */
     focusRow: undefined as number | undefined,
+    /** Visages changés de rang dans l'aperçu (tous après « Recalculer ») */
+    moved: [] as number[],
 });
 
 function areas() {
@@ -63,12 +65,14 @@ export function startRenumber(): void {
     preview.rowOf = inferRows(session.faces.map(f => f.area), session.faces.map(f => f.row), session.width, session.height);
     preview.selected = [];
     preview.focusRow = undefined;
+    preview.moved = [];
     preview.active = true;
 }
 
 /** Abandonne les rangs connus et repart du calcul */
 export function recomputeRows(): void {
     preview.rowOf = computedRows(session.faces.map(f => f.area), session.width, session.height);
+    preview.moved = [...preview.ids];
     preview.selected = [];
     preview.focusRow = undefined;
 }
@@ -79,6 +83,12 @@ export function cancelRenumber(): void {
 }
 
 export function applyRenumber(): void {
+    const context = session.immich;
+    if (context) {
+        context.rowsTouched = true;
+        const moved = session.faces.filter(f => f.locked && f.immichId && preview.moved.includes(f.id)).map(f => f.immichId!);
+        context.moved = [...new Set([...context.moved, ...moved])];
+    }
     for (const face of session.faces) {
         const n = proposal.value.get(face.id);
         if (n) {
@@ -104,6 +114,7 @@ export function toggleSelected(id: number, add: boolean): void {
 export function moveSelected(delta: -1 | 1): void {
     const indices = preview.selected.map(id => preview.ids.indexOf(id)).filter(i => i >= 0);
     preview.rowOf = moveToNeighbourRow(preview.rowOf, indices, delta);
+    preview.moved = [...new Set([...preview.moved, ...preview.selected])];
     // le rang mis en avant suit les visages déplacés
     if (preview.focusRow !== undefined && indices.length > 0) {
         preview.focusRow = preview.rowOf[indices[0]] + 1;

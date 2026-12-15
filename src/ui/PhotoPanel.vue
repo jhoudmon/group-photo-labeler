@@ -44,8 +44,13 @@ const dateError = computed(() => {
 
 <template>
   <aside class="panel">
-    <section v-if="readOnly" class="photo">
+    <section v-if="readOnly || session.immich" class="photo">
       <h2>La photo</h2>
+      <p v-if="session.immich" class="legend">
+        <span class="key immich" aria-hidden="true" />Visage d’Immich
+        <span class="key pending" aria-hidden="true" />Ajouté, à enregistrer
+        <span class="key file" aria-hidden="true" />Venu du fichier, absent d’Immich
+      </p>
       <dl class="facts">
         <template v-if="session.title"><dt>Titre</dt><dd>{{ session.title }}</dd></template>
         <template v-if="shownDate"><dt>Date du cliché</dt><dd>{{ shownDate }}</dd></template>
@@ -131,6 +136,11 @@ h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.05em; text-
 .facts { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 14px; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.legend { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; color: var(--muted); }
+.key { display: inline-block; width: 14px; height: 10px; border: 2px solid; border-radius: 2px; margin-left: 4px; }
+.key.immich { border-color: var(--accent); }
+.key.pending { border-style: dashed; border-color: #f2c94c; }
+.key.file { border-style: dashed; border-color: #b39ddb; }
 .field { display: flex; flex-direction: column; gap: 6px; flex: 3 1 0; min-width: 0; }
 .field.small { flex: 2 1 0; }
 .pair { display: flex; gap: 10px; }

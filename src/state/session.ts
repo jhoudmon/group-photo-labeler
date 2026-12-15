@@ -4,8 +4,9 @@ import { reactive } from 'vue';
 import { readPhoto, writePhoto, type Area, type Face, type PhotoInfo, type PhotoMetadata } from '../metadata';
 import { formatDateInput, parseDateInput } from '../domain/date';
 import { newFaces } from '../domain/merge';
-import { completeNumbering, inferRows, nextFreeNumber, renumber } from '../domain/numbering';
-import { fuseFaces, type FusedFace, type ImmichFace } from '../domain/immichFaces';
+import { completeNumbering, inferRows, nextFreeNumber } from '../domain/numbering';
+import { numberingFromRows } from '../domain/renumbering';
+import { fuseFaces, matchFaces, type FusedFace, type ImmichFace } from '../domain/immichFaces';
 import { toDisplay, toStored } from '../domain/orientation';
 import { NameMemory } from '../domain/names';
 import { frameSizeAt } from '../domain/frameSize';
@@ -21,6 +22,32 @@ export interface EditFace {
     source?: string;
     /** Visage reconnu par Immich (consultation) : son identifiant dans Immich */
     immichId?: string;
+    /** Photo d'Immich ouverte dans l'outil : visage d'Immich, cadre et nom verrouillés (seul son rang se corrige) */
+    locked?: boolean;
+    /** Nom du même visage enregistré dans le fichier : indice près d'un visage d'Immich, recherche préremplie sinon */
+    fileName?: string;
+    /** Visage ajouté venu du fichier (absent d'Immich) */
+    fromFile?: boolean;
+    /** Visage ajouté, à créer dans Immich : personne choisie (existante, ou nouvelle avec ce nom) ; sans choix, une
+     *  nouvelle personne sans nom */
+    person?: PersonChoice;
+    /** Échec de sa création dans Immich, au dernier enregistrement */
+    error?: string;
+}
+
+export type PersonChoice = { id: string; name: string } | { newName: string };
+
+/** Photo d'Immich ouverte dans l'outil (« Compléter les visages ») */
+export interface ImmichPhoto {
+    /** Identifiant de la photo dans Immich */
+    photo: string;
+    /**
+     * Rangs revus par « Rangs… » : tous les rangs de la photo sont alors gardés (un rang n'a de sens que rapporté aux
+     * autres : un visage ajouté en haut décale tous les numéros de rang sans rien changer)
+     */
+    rowsTouched: boolean;
+    /** Visages d'Immich changés de rang à la main, pour le dire (« 2 rangs ») */
+    moved: string[];
 }
 
 export interface OpenedFile {
@@ -49,6 +76,8 @@ export const session = reactive({
     location: { sublocation: '', city: '', country: '' },
     faces: [] as EditFace[],
     dirty: false,
+    /** Photo d'Immich ouverte dans l'outil ; absente pour un fichier ou en consultation */
+    immich: undefined as ImmichPhoto | undefined,
 });
 
 /**
@@ -95,9 +124,93 @@ export async function openPhoto(file: OpenedFile, immich: ImmichFace[] = []): Pr
     });
 }
 
-function numberedByRows(faces: FusedFace[], width: number, height: number): FusedFace[] {
-    const numbers = renumber(faces, width, height);
+/** Numéros par rangs : rangs gardés (corrigés dans l'outil) repris, les autres calculés */
+function numberedByRows<T extends { area: Area; row?: number }>(faces: T[], width: number, height: number): (Omit<T, 'number' | 'row'> & { number: number; row: number })[] {
+    const areas = faces.map(f => f.area);
+    const rowOf = inferRows(areas, faces.map(f => f.row === undefined ? undefined : f.row - 1), width, height);
+    const numbers = numberingFromRows(areas, rowOf);
     return faces.map((face, i) => ({ ...face, ...numbers[i] }));
+}
+
+/**
+ * Ouvre une photo d'Immich pour en compléter les visages. Les visages d'Immich sont verrouillés ; un visage du fichier
+ * qui désigne le même visage n'apporte que son nom, en indice ; un visage du fichier absent d'Immich (sauf ceux retirés
+ * dans cette session) devient un visage ajouté, à enregistrer, sa recherche de personne préremplie par son nom ;
+ * `pending` : visages ajoutés gardés d'un enregistrement précédent (échecs). Numéros par rangs. `title` : la description
+ * d'Immich, sinon le titre du fichier.
+ */
+export async function openImmichPhoto(
+    file: OpenedFile, photo: string, immich: ImmichFace[], title: string, pending: EditFace[] = [],
+): Promise<void> {
+    await openPhoto(file);
+    applyImmichFaces(photo, immich, title, pending);
+}
+
+/**
+ * Visages d'une photo d'Immich déjà affichée (ouverture, ou relecture après un enregistrement, sans recharger l'image) :
+ * ceux d'Immich, les visages ajoutés gardés (`pending`) et ceux du fichier qu'Immich n'a pas
+ */
+export function applyImmichFaces(photo: string, immich: ImmichFace[], title: string, pending: EditFace[] = []): void {
+    const read = readPhoto(session.file!.bytes);
+    const shown = read.metadata.faces.map(f => ({ ...f, area: toDisplay(f.area, read.info.orientation) }));
+    const toolFor = matchFaces(shown, immich);
+    const matched = new Set(toolFor.values());
+    const dismissedHere = dismissed.get(photo) ?? [];
+    const fromFile = shown.filter((face, t) => !matched.has(t) && !dismissedHere.some(d => sameArea(d, face.area))
+        && !pending.some(p => sameArea(p.area, face.area)));
+    const faces: EditFace[] = [
+        ...immich.map((face, i): EditFace => ({
+            id: nextId++, area: face.area, name: face.name.trim(), number: 0, row: face.row, link: '',
+            immichId: face.id, locked: true, fileName: toolFor.has(i) ? shown[toolFor.get(i)!].name.trim() || undefined : undefined,
+        })),
+        ...pending.map(face => ({ ...face, id: nextId++, row: undefined })),
+        ...fromFile.map((face): EditFace => ({
+            id: nextId++, area: face.area, name: '', number: 0, link: '', fileName: face.name.trim() || undefined, fromFile: true,
+        })),
+    ];
+    const numbered = numberedByRows(faces.map(f => ({ area: f.area, row: f.row })), session.width, session.height);
+    faces.forEach((face, i) => Object.assign(face, { number: numbered[i].number, row: numbered[i].row }));
+    Object.assign(session, {
+        title: title.trim() || read.metadata.title,
+        faces,
+        immich: {
+            photo,
+            rowsTouched: false,
+            moved: [],
+        },
+    });
+    session.dirty = faces.some(f => !f.locked);
+}
+
+/** Visages du fichier retirés dans cette session, par photo d'Immich : ils ne reviennent pas après un enregistrement */
+const dismissed = new Map<string, Area[]>();
+
+function sameArea(a: Area, b: Area): boolean {
+    return Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6 && Math.abs(a.w - b.w) < 1e-6 && Math.abs(a.h - b.h) < 1e-6;
+}
+
+/** Ce que l'enregistrement dans Immich écrira : visages à créer, rangs corrigés */
+export function immichChanges(): { faces: EditFace[]; rows: { face: EditFace; row: number }[]; moved: number } {
+    const context = session.immich;
+    if (!context) {
+        return { faces: [], rows: [], moved: 0 };
+    }
+    const faces = session.faces.filter(f => !f.locked);
+    const rows = !context.rowsTouched ? [] : session.faces
+        .filter(f => f.locked && f.immichId && f.row !== undefined)
+        .map(face => ({ face, row: face.row! }));
+    return { faces, rows, moved: context.moved.length };
+}
+
+/** Numéros toujours par rangs sur une photo d'Immich (ils ne sont gardés nulle part) */
+function settleImmichNumbers(): void {
+    const numbered = numberedByRows(session.faces.map(f => ({ area: f.area, name: f.name, row: f.row })), session.width, session.height);
+    session.faces.forEach((face, i) => Object.assign(face, { number: numbered[i].number, row: numbered[i].row }));
+}
+
+function settleImmichDirty(): void {
+    const { faces, moved } = immichChanges();
+    session.dirty = faces.length > 0 || moved > 0;
 }
 
 function toEditFace(face: FusedFace): EditFace {
@@ -117,11 +230,15 @@ export function closePhoto(): void {
     if (session.url) {
         URL.revokeObjectURL(session.url);
     }
-    Object.assign(session, { file: undefined, info: undefined, url: '', faces: [], dirty: false });
+    Object.assign(session, { file: undefined, info: undefined, url: '', faces: [], dirty: false, immich: undefined });
 }
 
 export function changed(): void {
-    session.dirty = true;
+    if (session.immich) {
+        settleImmichDirty();
+    } else {
+        session.dirty = true;
+    }
 }
 
 /** Date XMP de la saisie ; message si elle est mal écrite */
@@ -187,7 +304,12 @@ export function addFace(at: { x: number; y: number }, size?: { w: number; h: num
         link: '',
     };
     session.faces.push(face);
-    assignRows();
+    if (session.immich) {
+        face.row = undefined;
+        settleImmichNumbers();
+    } else {
+        assignRows();
+    }
     changed();
     return session.faces[session.faces.length - 1];
 }
@@ -203,6 +325,9 @@ function clamp(center: number, half: number): number {
 }
 
 export function moveFace(face: EditFace, area: Area): void {
+    if (face.locked) {
+        return;
+    }
     const w = Math.min(1, Math.max(0.002, area.w));
     const h = Math.min(1, Math.max(0.002, area.h));
     face.area = { x: clamp(area.x, w / 2), y: clamp(area.y, h / 2), w, h };
@@ -210,7 +335,27 @@ export function moveFace(face: EditFace, area: Area): void {
 }
 
 export function removeFace(face: EditFace): void {
+    if (face.locked) {
+        return;
+    }
+    if (session.immich && face.fromFile) {
+        dismissed.set(session.immich.photo, [...(dismissed.get(session.immich.photo) ?? []), face.area]);
+    }
     session.faces = session.faces.filter(f => f.id !== face.id);
+    if (session.immich) {
+        settleImmichNumbers();
+    }
+    changed();
+}
+
+/** Personne choisie pour un visage ajouté sur une photo d'Immich ; undefined : nouvelle personne sans nom */
+export function choosePerson(face: EditFace, person: PersonChoice | undefined): void {
+    if (face.locked) {
+        return;
+    }
+    face.person = person;
+    face.name = person ? ('id' in person ? person.name : person.newName) : '';
+    face.error = undefined;
     changed();
 }
 
@@ -254,7 +399,13 @@ export function addNewFaces(incoming: Face[]): number {
     }
     const all = completeNumbering([...existing, ...added.map(f => ({ ...f, row: undefined }))], session.width, session.height);
     session.faces.push(...all.slice(existing.length).map(toEditFace));
-    all.slice(0, existing.length).forEach((f, i) => (session.faces[i].row = f.row));
+    if (session.immich) {
+        // les visages trouvés n'ont pas de nom : sur une photo d'Immich, une personne se choisit dans Immich
+        session.faces.slice(existing.length).forEach(face => (Object.assign(face, { name: '', row: undefined })));
+        settleImmichNumbers();
+    } else {
+        all.slice(0, existing.length).forEach((f, i) => (session.faces[i].row = f.row));
+    }
     changed();
     return added.length;
 }

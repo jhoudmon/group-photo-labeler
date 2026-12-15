@@ -6,7 +6,7 @@ import { droppedFile } from '../io/files';
 import type { OpenedFile } from '../state/session';
 import { online } from '../online';
 
-const emit = defineEmits<{ choose: []; dropped: [file: OpenedFile] }>();
+const emit = defineEmits<{ choose: []; dropped: [file: OpenedFile]; immich: []; complete: [link: string, token?: string] }>();
 const over = ref(false);
 const linkDialog = ref(false);
 
@@ -47,6 +47,14 @@ async function onDrop(event: DragEvent) {
         <button type="button" class="primary" @click="emit('choose')">Choisir une photo</button>
         <span class="formats">JPEG ou PNG</span>
       </div>
+      <div v-if="online?.edition" class="share">
+        <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="logo"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="11" r="2" /><path d="M15 9h3M15 13h3" /></svg>
+        <div class="share-text">
+          <span class="share-title">Compléter les visages d’une photo d’Immich</span>
+          <span>Ajouter les visages qu’Immich n’a pas trouvés et corriger les rangs, sans toucher au fichier de la photo.</span>
+        </div>
+        <button type="button" class="outline" @click="emit('immich')">Ouvrir depuis Immich…</button>
+      </div>
       <div v-if="online?.consultation" class="share">
         <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="logo"><path d="M10 14a4 4 0 0 0 5.6 0l3-3a4 4 0 0 0-5.6-5.6l-1 1" /><path d="M14 10a4 4 0 0 0-5.6 0l-3 3a4 4 0 0 0 5.6 5.6l1-1" /></svg>
         <div class="share-text">
@@ -72,7 +80,10 @@ async function onDrop(event: DragEvent) {
         </ol>
       </div>
     </main>
-    <LinkDialog v-if="linkDialog && online?.consultation" :relay="online.consultation" @close="linkDialog = false" />
+    <LinkDialog
+      v-if="linkDialog && online?.consultation" :relay="online.consultation" :can-complete="!!online.edition"
+      @close="linkDialog = false" @complete="(link, token) => { linkDialog = false; emit('complete', link, token); }"
+    />
   </div>
 </template>
 

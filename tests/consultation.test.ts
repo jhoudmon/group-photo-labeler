@@ -184,7 +184,7 @@ describe('planche', () => {
         expect(photoTitle(metadata())).toBe('Photo sans titre');
         expect(photoDetails(photo)).toBe('14 juin 1958 · Laval');
         expect(photoDetails(metadata())).toBe('');
-        const count = (faces: number, named: number) => facesCount({ id: 'x', metadata: photo, immich: [], faces, named });
+        const count = (faces: number, named: number) => facesCount({ id: 'x', metadata: photo, immich: [], faces, named, title: '' });
         expect(count(1, 1)).toBe('1 visage nommé');
         expect(count(29, 29)).toBe('29 visages nommés');
         expect(count(62, 1)).toBe('62 visages, dont 1 nommé');
@@ -193,8 +193,8 @@ describe('planche', () => {
     });
 
     it('nom des exports tiré du titre', () => {
-        expect(fileNameFor(photo)).toBe('les-maries-et-leurs-familles.jpg');
-        expect(fileNameFor(metadata())).toBe('photo-de-groupe.jpg');
+        expect(fileNameFor(photo.title)).toBe('les-maries-et-leurs-familles.jpg');
+        expect(fileNameFor(metadata().title)).toBe('photo-de-groupe.jpg');
     });
 });
 

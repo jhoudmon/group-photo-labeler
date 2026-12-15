@@ -1,7 +1,11 @@
 <script setup lang="ts">
-// Assemblage : accueil ou visionneuse, confirmation avant d'abandonner des modifications, messages
+// Assemblage : accueil, planche d'un album d'Immich ou visionneuse, confirmation avant d'abandonner des modifications,
+// messages
 import { onBeforeUnmount, onMounted, ref } from 'vue';
-import { openPhoto, session, type OpenedFile } from './state/session';
+import { closePhoto, openPhoto, session, type OpenedFile } from './state/session';
+import BoardScreen from './edition/BoardScreen.vue';
+import OpenDialog from './edition/OpenDialog.vue';
+import { closeBoard, flow, openFromImmich, openLink, type BoardPhoto } from './edition/flow';
 import { droppedFile, pickFile } from './io/files';
 import HomeScreen from './ui/HomeScreen.vue';
 import ViewerScreen from './ui/ViewerScreen.vue';
@@ -9,7 +13,10 @@ import { notify } from './ui/notices';
 import NoticeList from './ui/NoticeList.vue';
 import { preloadDetector } from './state/autoFrame';
 
-const confirming = ref<OpenedFile | 'pick'>();
+/** Ce qu'on demande d'ouvrir pendant que des modifications ne sont pas enregistrées */
+type Request = OpenedFile | 'pick' | { board: BoardPhoto } | 'to-board' | 'home';
+const confirming = ref<Request>();
+const openDialog = ref(false);
 
 async function load(file: OpenedFile) {
     try {
@@ -21,21 +28,42 @@ async function load(file: OpenedFile) {
 }
 
 /** Ouvrir une photo, après confirmation si des modifications ne sont pas enregistrées */
-async function request(file?: OpenedFile) {
+async function request(what: Request = 'pick') {
     if (session.dirty) {
-        confirming.value = file ?? 'pick';
+        confirming.value = what;
         return;
     }
-    await proceed(file);
+    await proceed(what);
 }
 
-async function proceed(file?: OpenedFile) {
+async function proceed(what: Request) {
     confirming.value = undefined;
     try {
-        const chosen = file ?? (await pickFile());
-        if (chosen) {
-            await load(chosen);
+        if (what === 'to-board') {
+            closePhoto();
+        } else if (what === 'home') {
+            closePhoto();
+            closeBoard();
+        } else if (typeof what === 'object' && 'board' in what) {
+            await openFromImmich(what.board.photo);
+            preloadDetector();
+        } else {
+            const chosen = what === 'pick' ? await pickFile() : what;
+            if (chosen) {
+                closeBoard();
+                await load(chosen);
+            }
         }
+    } catch (error) {
+        notify(error instanceof Error ? error.message : String(error), 'error');
+    }
+}
+
+/** Fabrication d'un lien de consultation : compléter les visages des photos du partage vérifié */
+async function completeShare(link: string, token?: string) {
+    try {
+        await openLink(link, token);
+        preloadDetector();
     } catch (error) {
         notify(error instanceof Error ? error.message : String(error), 'error');
     }
@@ -78,16 +106,25 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <ViewerScreen v-if="session.file" :key="session.url" @open="request()" />
-  <HomeScreen v-else @choose="request()" @dropped="request" />
+  <ViewerScreen
+    v-if="session.file" :key="session.url" :back="!!session.immich && !!flow.board" @open="request()"
+    @back="request('to-board')" @home="request('home')"
+  />
+  <BoardScreen v-else-if="flow.board" @open="request({ board: $event })" @home="request('home')" />
+  <HomeScreen v-else @choose="request()" @dropped="request" @immich="openDialog = true" @complete="completeShare" />
+  <OpenDialog v-if="openDialog" @close="openDialog = false" @opened="openDialog = false; preloadDetector()" />
 
   <div v-if="confirming" class="backdrop" @keydown.esc="confirming = undefined">
     <div class="dialog" role="alertdialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
       <h2 id="confirm-title">Modifications non enregistrées</h2>
-      <p id="confirm-text">Les modifications de cette photo seront perdues si vous en ouvrez une autre.</p>
+      <p id="confirm-text">
+        {{ session.immich
+          ? 'Les visages ajoutés et les rangs corrigés ne sont pas enregistrés dans Immich : ils seront perdus si vous quittez cette photo.'
+          : 'Les modifications de cette photo seront perdues si vous en ouvrez une autre.' }}
+      </p>
       <div class="buttons">
         <button type="button" @click="confirming = undefined">Annuler</button>
-        <button type="button" class="danger" @click="proceed(confirming === 'pick' ? undefined : confirming)">Abandonner les modifications</button>
+        <button type="button" class="danger" @click="proceed(confirming!)">Abandonner les modifications</button>
       </div>
     </div>
   </div>

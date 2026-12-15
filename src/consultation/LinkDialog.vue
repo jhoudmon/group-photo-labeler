@@ -6,8 +6,8 @@ import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { CONSULTATION_PAGE, Relay, RelayError, linkFragment, type ShareDetails } from './relay';
 import { longDay, shareTitle } from './summary';
 
-const props = defineProps<{ relay: string }>();
-const emit = defineEmits<{ close: [] }>();
+const props = defineProps<{ relay: string; canComplete?: boolean }>();
+const emit = defineEmits<{ close: []; complete: [link: string, token?: string] }>();
 
 type Step = 'start' | 'password' | 'ok';
 
@@ -21,6 +21,8 @@ const result = ref<{ details: ShareDetails; named: number; url: string }>();
 const copied = ref(false);
 const linkInput = ref<HTMLInputElement>();
 const passwordInput = ref<HTMLInputElement>();
+/** Jeton du partage protégé, une fois le mot de passe vérifié : « Compléter les visages » le reprend */
+const token = ref<string>();
 
 const MESSAGES: Partial<Record<RelayError['code'], { title: string; text?: string }>> = {
     'pas-un-lien': { title: 'Ce n’est pas un lien de partage de vos photos.', text: 'Copiez le lien que donne Immich quand vous partagez un album ou des photos.' },
@@ -48,8 +50,10 @@ async function check() {
     progress.value = '';
     try {
         let relay = new Relay(props.relay, { lien: link.value.trim() });
+        token.value = undefined;
         if (step.value === 'password') {
-            relay = relay.withToken(await relay.signIn(password.value));
+            token.value = await relay.signIn(password.value);
+            relay = relay.withToken(token.value);
         }
         const details = await relay.details();
         if (!details.telechargement) {
@@ -198,6 +202,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
             <input id="lien-consultation" :value="result.url" type="text" readonly @focus="($event.target as HTMLInputElement).select()">
             <button type="button" class="primary" @click="copy">{{ copied ? 'Copié' : 'Copier' }}</button>
           </div>
+          <button v-if="canComplete" type="button" class="complete" @click="emit('complete', link.trim(), token)">
+            Compléter les visages de ces photos
+          </button>
           <div class="buttons spread">
             <a :href="result.url" target="_blank" rel="noopener noreferrer">Ouvrir comme un visiteur</a>
             <button type="button" class="secondary" @click="emit('close')">Fermer</button>
@@ -239,5 +246,6 @@ input[readonly] { background: var(--surface-2); }
 .primary { border: 0; background: var(--accent); color: #fff; }
 .primary:hover:not(:disabled) { background: var(--accent-strong); }
 .primary:disabled { opacity: 0.6; cursor: default; }
+.complete { align-self: flex-start; margin-top: 4px; padding: 0; border: 0; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: var(--accent); cursor: pointer; text-decoration: underline; }
 .secondary { border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font-weight: 400; }
 </style>

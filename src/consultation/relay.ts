@@ -3,7 +3,7 @@
 // vérification du mot de passe : dans le corps de la requête, jamais dans l'adresse.
 
 import { readBlocks, type PhotoMetadata } from '../metadata';
-import { fuseFaces, immichFace, type ImmichFace } from '../domain/immichFaces';
+import { fuseFaces, immichFace, type ImmichFace, type RelayedFace } from '../domain/immichFaces';
 import { toDisplay } from '../domain/orientation';
 
 /** Partage Immich : clé d'un lien /share/…, nom court d'un lien /s/…, ou lien collé (fabrication) */
@@ -40,6 +40,8 @@ export interface FacesPhoto {
     /** Visages montrés, et combien sont nommés */
     faces: number;
     named: number;
+    /** Titre : la description d'Immich (sans ses adresses web), sinon le titre enregistré dans la photo ; vide sans */
+    title: string;
 }
 
 const NO_METADATA: PhotoMetadata = { title: '', date: '', location: { sublocation: '', city: '', country: '' }, faces: [] };
@@ -115,6 +117,7 @@ export class Relay {
                     found.push({
                         id: photo.id, metadata, immich, faces: shown.length,
                         named: shown.filter(f => f.name.trim() !== '').length,
+                        title: (photo.titre ?? '').trim() || metadata.title.trim(),
                     });
                 }
             }
@@ -139,7 +142,9 @@ interface RelayedXmp {
     /** Orientation EXIF (JPEG) ; celle d'un PNG est dans son XMP */
     orientation?: number | null;
     blocs?: string[];
-    visages?: { id: string; x: number; y: number; largeur: number; hauteur: number; nom: string }[];
+    visages?: RelayedFace[];
+    /** Titre tiré de la description d'Immich */
+    titre?: string;
 }
 
 function readRelayed(format: 'jpeg' | 'png', blocks: string[]): { metadata: PhotoMetadata; orientation?: number } | undefined {
