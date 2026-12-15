@@ -69,7 +69,7 @@ Bouton « Détecter les visages » (barre d'actions, et dans la liste quand la p
 
 ## Consultation par un lien
 
-Montrer les photos de groupe d'un partage Immich, numéros et noms compris, à quelqu'un qui n'a pas de compte, sans qu'il puisse rien modifier. Conçu et validé le 14/12/2026 ; maquettes : https://claude.ai/artifact/Ddds9vMaifmPQusZAwjnk1.
+Montrer les photos de groupe d'un partage Immich, numéros et noms compris, à quelqu'un qui n'a pas de compte, sans qu'il puisse rien modifier. Conçu et validé le 14/12/2026.
 
 * **Fabriquer le lien** (outil en ligne, connecté) : encart « Montrer un album à quelqu'un » de l'accueil, fenêtre « Lien de consultation » (`src/consultation/LinkDialog.vue`). On colle le lien de partage d'Immich (`https://<Immich>/share/<clé>` ou `/s/<nom court>`) ; l'outil vérifie : lien reconnu et valable, mot de passe s'il y en a un (demandé pour la vérification, **jamais mis dans le lien**), téléchargement permis (sans lui, Immich refuse les originaux, donc les noms : « Dans Immich, autorisez le téléchargement pour ce partage. »), photos aux visages nommés (aucune : refusé). Il dit l'album, le nombre de photos nommées sur le total, le mot de passe à transmettre à part, l'expiration du partage, et donne `https://<site>/voir#<clé>` (ou `#s/<nom court>`) à copier, avec « Ouvrir comme un visiteur ».
 * **Le lien** : la clé suit le `#`, que le navigateur n'envoie jamais à un serveur (ni journaux de nginx, ni d'oauth2-proxy). Partage Immich expiré ou supprimé : consultation coupée aussitôt ; Immich reste seul maître de qui voit quoi et jusqu'à quand.
