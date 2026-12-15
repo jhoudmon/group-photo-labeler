@@ -1,9 +1,9 @@
 <script setup lang="ts">
-// Consultation : écrans d'attente, de mot de passe et de refus (lien plus valable, photos indisponibles), sans détail
-// technique ni mention du serveur de photos
+// Consultation : écrans d'attente, de mot de passe et de refus (lien plus valable, photos retirées par la personne qui
+// partage, photos momentanément indisponibles), sans détail technique ni mention du serveur de photos
 import { nextTick, onMounted, ref } from 'vue';
 
-export type MessageKind = 'loading' | 'password' | 'expired' | 'unavailable';
+export type MessageKind = 'loading' | 'password' | 'expired' | 'withdrawn' | 'unavailable';
 
 const props = defineProps<{ kind: MessageKind; progress?: string; passwordError?: string; busy?: boolean }>();
 const emit = defineEmits<{ password: [password: string]; retry: [] }>();
@@ -55,6 +55,12 @@ function submit() {
         <svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="muted"><path d="M10 14a4 4 0 0 0 5.6 0l3-3a4 4 0 0 0-5.6-5.6l-1 1" /><path d="M14 10a4 4 0 0 0-5.6 0l-3 3a4 4 0 0 0 5.6 5.6l1-1" /><path d="M4 4l16 16" /></svg>
         <h1>Ce lien n’est plus valable</h1>
         <p>Demandez un nouveau lien à la personne qui vous l’a envoyé.</p>
+      </template>
+
+      <template v-else-if="kind === 'withdrawn'">
+        <svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="muted"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M4 4l16 16" /></svg>
+        <h1>Ces photos ne sont plus disponibles</h1>
+        <p>Prévenez la personne qui vous a envoyé le lien.</p>
       </template>
 
       <template v-else>

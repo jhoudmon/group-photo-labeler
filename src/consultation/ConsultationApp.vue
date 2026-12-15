@@ -14,7 +14,7 @@ import { fileNameFor, namedFaces, photoDetails, photoTitle, shareTitle } from '.
 
 const props = defineProps<{ relay: string }>();
 
-type Phase = 'loading' | 'password' | 'expired' | 'unavailable' | 'album' | 'photo';
+type Phase = 'loading' | 'password' | 'expired' | 'withdrawn' | 'unavailable' | 'album' | 'photo';
 
 const phase = ref<Phase>('loading');
 const progress = ref('');
@@ -31,13 +31,18 @@ const relay = shallowRef<Relay>();
 let named: NamedPhoto[] = [];
 let loadId = 0;
 
-/** Refus du relais : lien plus valable, mot de passe, ou photos indisponibles (sans détail pour le visiteur) */
+/**
+ * Refus du relais, sans détail pour le visiteur : lien plus valable ; photos retirées, que seule la personne qui partage
+ * peut rendre (téléchargement interdit, album trop grand) ; photos momentanément indisponibles (réessayer suffit)
+ */
 function fail(error: unknown) {
     const code = error instanceof RelayError ? error.code : undefined;
     if (code === 'mot-de-passe') {
         phase.value = 'password';
     } else if (code === 'lien-expire' || code === 'pas-un-lien') {
         phase.value = 'expired';
+    } else if (code === 'telechargement' || code === 'trop-de-photos') {
+        phase.value = 'withdrawn';
     } else {
         if (!(error instanceof RelayError)) {
             console.error(error);
@@ -62,7 +67,7 @@ async function load() {
             return;
         }
         if (named.length === 0) {
-            phase.value = 'unavailable';
+            phase.value = 'withdrawn';
             return;
         }
         photos.value = named.map(photo => ({
