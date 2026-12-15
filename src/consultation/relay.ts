@@ -2,7 +2,9 @@
 // navigateur. Chaque demande porte le partage (clé ou nom court) et, pour un partage protégé, le jeton rendu par la
 // vérification du mot de passe : dans le corps de la requête, jamais dans l'adresse.
 
-import { readMetadataBlocks, type PhotoMetadata } from '../metadata';
+import { readBlocks, type PhotoMetadata } from '../metadata';
+import { fuseFaces, immichFace, type ImmichFace } from '../domain/immichFaces';
+import { toDisplay } from '../domain/orientation';
 
 /** Partage Immich : clé d'un lien /share/…, nom court d'un lien /s/…, ou lien collé (fabrication) */
 export type ShareRef = { cle: string } | { slug: string } | { lien: string };
@@ -28,12 +30,19 @@ export interface ShareDetails {
     photos: string[];
 }
 
-/** Photo du partage dont des visages sont nommés */
-export interface NamedPhoto {
+/** Photo du partage qui a des visages, d'Immich ou de l'outil */
+export interface FacesPhoto {
     id: string;
+    /** Données de l'outil dans la photo (vides si elle n'en a pas ou s'ils sont illisibles) */
     metadata: PhotoMetadata;
+    /** Visages reconnus par Immich, qui fait foi ; fusionnés avec ceux de l'outil à l'ouverture */
+    immich: ImmichFace[];
+    /** Visages montrés, et combien sont nommés */
+    faces: number;
     named: number;
 }
+
+const NO_METADATA: PhotoMetadata = { title: '', date: '', location: { sublocation: '', city: '', country: '' }, faces: [] };
 
 const KNOWN_CODES: RefusalCode[] = [
     'pas-un-lien', 'lien-expire', 'mot-de-passe', 'mot-de-passe-faux', 'trop-de-photos', 'telechargement',
@@ -86,23 +95,32 @@ export class Relay {
     }
 
     /**
-     * Photos du partage dont des visages sont nommés, dans l'ordre du partage. Le relais ne renvoie que les blocs XMP ;
-     * ils sont lus ici, avec les règles de l'outil. `progress` : photos lues, sur le total.
+     * Photos du partage qui ont au moins un visage (Immich ou outil), dans l'ordre du partage. Le relais ne renvoie
+     * que les blocs XMP et les visages d'Immich ; ils sont lus et fusionnés ici, avec les règles de l'outil.
+     * `progress` : photos lues, sur le total.
      */
-    async namedPhotos(ids: string[], progress?: (done: number, total: number) => void): Promise<NamedPhoto[]> {
-        const named: NamedPhoto[] = [];
+    async photosWithFaces(ids: string[], progress?: (done: number, total: number) => void): Promise<FacesPhoto[]> {
+        const found: FacesPhoto[] = [];
         for (let start = 0; start < ids.length; start += XMP_BATCH) {
             const body = await (await this.post('xmp', { photos: ids.slice(start, start + XMP_BATCH) })).json();
             for (const photo of body.photos as RelayedXmp[]) {
-                const metadata = photo.lisible && photo.format ? readBlocks(photo.format, photo.blocs ?? []) : undefined;
-                const count = metadata?.faces.filter(f => f.name.trim() !== '').length ?? 0;
-                if (metadata && count > 0) {
-                    named.push({ id: photo.id, metadata, named: count });
+                const read = photo.lisible && photo.format ? readRelayed(photo.format, photo.blocs ?? []) : undefined;
+                const metadata = read?.metadata ?? NO_METADATA;
+                const immich = (photo.visages ?? []).map(immichFace);
+                const orientation = photo.orientation ?? read?.orientation ?? 1;
+                const shown = fuseFaces(metadata.faces.map(f => ({ ...f, area: toDisplay(f.area, orientation) })), immich);
+                // Photo illisible (format que l'outil n'ouvre pas, comme le HEIC des téléphones) : écartée, ses visages
+                // d'Immich ne pourraient pas être montrés sur elle
+                if (shown.length > 0 && photo.lisible) {
+                    found.push({
+                        id: photo.id, metadata, immich, faces: shown.length,
+                        named: shown.filter(f => f.name.trim() !== '').length,
+                    });
                 }
             }
             progress?.(Math.min(start + XMP_BATCH, ids.length), ids.length);
         }
-        return named;
+        return found;
     }
 
     async thumbnail(id: string): Promise<Blob> {
@@ -118,14 +136,17 @@ interface RelayedXmp {
     id: string;
     lisible: boolean;
     format?: 'jpeg' | 'png';
+    /** Orientation EXIF (JPEG) ; celle d'un PNG est dans son XMP */
+    orientation?: number | null;
     blocs?: string[];
+    visages?: { id: string; x: number; y: number; largeur: number; hauteur: number; nom: string }[];
 }
 
-function readBlocks(format: 'jpeg' | 'png', blocks: string[]): PhotoMetadata | undefined {
+function readRelayed(format: 'jpeg' | 'png', blocks: string[]): { metadata: PhotoMetadata; orientation?: number } | undefined {
     try {
-        return readMetadataBlocks(format, blocks.map(fromBase64));
+        return readBlocks(format, blocks.map(fromBase64));
     } catch {
-        return undefined; // données illisibles : la photo est simplement écartée
+        return undefined; // données illisibles : seuls comptent les visages d'Immich
     }
 }
 

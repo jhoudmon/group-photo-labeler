@@ -1,0 +1,71 @@
+// Consultation : visages reconnus par Immich, qui fait foi pour les visages et les noms, fusionnés avec ceux que
+// l'outil a enregistrés dans la photo (conception, « Consultation par un lien »).
+
+import type { Area, Face } from '../metadata';
+import { overlap } from '../metadata/xmp-read';
+
+/** Visage selon Immich : zone normalisée centrée dans l'image affichée (redressée), nom vide s'il n'est pas nommé */
+export interface ImmichFace {
+    /** Identifiant du visage dans Immich, qui ne change pas (les numéros, eux, sont recalculés à chaque ouverture) */
+    id: string;
+    area: Area;
+    name: string;
+}
+
+export interface FusedFace extends Face {
+    immichId?: string;
+}
+
+/** Recouvrement à partir duquel un visage de l'outil et un visage d'Immich sont le même visage */
+export const SAME_FACE = 0.5;
+
+/**
+ * Visages montrés : tous ceux d'Immich ; un visage de l'outil qui en recouvre un (au moins SAME_FACE) est le même
+ * visage, dont il complète le nom si Immich n'en a pas et apporte le lien ; un visage de l'outil qu'Immich n'a pas
+ * trouvé s'ajoute. Sans visages d'Immich, ceux de l'outil, tels quels. Zones dans le repère de l'image affichée ;
+ * numéros à recalculer (par rangs) dès qu'Immich a des visages.
+ */
+export function fuseFaces(tool: Face[], immich: ImmichFace[]): FusedFace[] {
+    if (immich.length === 0) {
+        return tool;
+    }
+    // Paires du plus fort recouvrement au plus faible : chaque visage ne sert qu'une fois
+    const pairs: { t: number; i: number; overlap: number }[] = [];
+    tool.forEach((face, t) => immich.forEach((other, i) => {
+        const value = overlap(face.area, other.area);
+        if (value >= SAME_FACE) {
+            pairs.push({ t, i, overlap: value });
+        }
+    }));
+    pairs.sort((a, b) => b.overlap - a.overlap);
+    const toolFor = new Map<number, number>();
+    const matched = new Set<number>();
+    for (const { t, i } of pairs) {
+        if (!matched.has(t) && !toolFor.has(i)) {
+            toolFor.set(i, t);
+            matched.add(t);
+        }
+    }
+    const fromImmich: FusedFace[] = immich.map((face, i) => {
+        const same = toolFor.has(i) ? tool[toolFor.get(i)!] : undefined;
+        return {
+            area: face.area,
+            name: face.name.trim() || same?.name.trim() || '',
+            link: same?.link,
+            immichId: face.id,
+        };
+    });
+    const toolOnly: FusedFace[] = tool
+        .filter((_, t) => !matched.has(t))
+        .map(face => ({ area: face.area, name: face.name, link: face.link }));
+    return [...fromImmich, ...toolOnly];
+}
+
+/** Visage rendu par le relais (cadre : coin haut gauche, largeur, hauteur, de 0 à 1) en zone centrée */
+export function immichFace(relayed: { id: string; x: number; y: number; largeur: number; hauteur: number; nom: string }): ImmichFace {
+    return {
+        id: relayed.id,
+        area: { x: relayed.x + relayed.largeur / 2, y: relayed.y + relayed.hauteur / 2, w: relayed.largeur, h: relayed.hauteur },
+        name: relayed.nom ?? '',
+    };
+}

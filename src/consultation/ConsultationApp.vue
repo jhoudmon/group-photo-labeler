@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Consultation (page /voir#<partage>) : les photos d'un partage dont des visages sont nommés, sans aucun geste de
+// Consultation (page /voir#<partage>) : les photos d'un partage qui ont des visages (Immich ou outil), sans aucun geste de
 // modification. Le partage est lu par le relais du serveur ; la page garde en mémoire, tant qu'elle est ouverte, le
 // jeton rendu par la vérification du mot de passe (une page rechargée le redemande).
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
@@ -9,8 +9,8 @@ import NoticeList from '../ui/NoticeList.vue';
 import { notify } from '../ui/notices';
 import AlbumScreen, { type AlbumPhoto } from './AlbumScreen.vue';
 import MessageScreen from './MessageScreen.vue';
-import { Relay, RelayError, shareFromFragment, type NamedPhoto } from './relay';
-import { fileNameFor, namedFaces, photoDetails, photoTitle, shareTitle } from './summary';
+import { Relay, RelayError, shareFromFragment, type FacesPhoto } from './relay';
+import { facesCount, fileNameFor, photoDetails, photoTitle, shareTitle } from './summary';
 
 const props = defineProps<{ relay: string }>();
 
@@ -28,7 +28,7 @@ const several = ref(false);
 
 const share = shareFromFragment(window.location.hash);
 const relay = shallowRef<Relay>();
-let named: NamedPhoto[] = [];
+let named: FacesPhoto[] = [];
 let loadId = 0;
 
 /**
@@ -60,7 +60,7 @@ async function load() {
         const details = await relay.value!.details();
         title.value = shareTitle(details);
         document.title = `${title.value} · Photos de groupe`;
-        named = await relay.value!.namedPhotos(details.photos, (done, total) => {
+        named = await relay.value!.photosWithFaces(details.photos, (done, total) => {
             progress.value = total > 1 ? `${done} photos lues sur ${total}` : '';
         });
         if (current !== loadId) {
@@ -74,7 +74,7 @@ async function load() {
             id: photo.id,
             title: photoTitle(photo.metadata),
             details: photoDetails(photo.metadata),
-            faces: namedFaces(photo),
+            faces: facesCount(photo),
         }));
         several.value = named.length > 1;
         if (several.value) {
@@ -124,7 +124,7 @@ async function open(id: string) {
     opening.value = id;
     try {
         const bytes = await relay.value!.original(id);
-        await openPhoto({ name: fileNameFor(photo.metadata), bytes });
+        await openPhoto({ name: fileNameFor(photo.metadata), bytes }, photo.immich);
         // rien n'est modifiable : des numéros complétés à l'ouverture ne sont pas une modification
         session.dirty = false;
         phase.value = 'photo';

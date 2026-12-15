@@ -55,11 +55,16 @@ function open(bytes: Uint8Array): Container {
  * Mêmes règles de lecture qu'à l'ouverture de la photo ; zones dans le repère de l'image enregistrée.
  */
 export function readMetadataBlocks(format: 'jpeg' | 'png', blocks: Uint8Array[]): PhotoMetadata {
+    return readBlocks(format, blocks).metadata;
+}
+
+/** Mêmes données, et l'orientation écrite dans le XMP (celle des PNG ; celle des JPEG est dans l'EXIF) */
+export function readBlocks(format: 'jpeg' | 'png', blocks: Uint8Array[]): { metadata: PhotoMetadata; orientation?: number } {
     if (format === 'jpeg') {
-        return readXmp(jpegDocuments({ segments: blocks.map(data => ({ marker: APP1, data })), tail: new Uint8Array() })).metadata;
+        return readXmp(jpegDocuments({ segments: blocks.map(data => ({ marker: APP1, data })), tail: new Uint8Array() }));
     }
     const main = pngXmp(blocks.map(data => ({ type: 'iTXt', data })));
-    return readXmp(main !== undefined ? [parseXml(main)] : []).metadata;
+    return readXmp(main !== undefined ? [parseXml(main)] : []);
 }
 
 export function readPhoto(bytes: Uint8Array): Photo {

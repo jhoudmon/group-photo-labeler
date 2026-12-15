@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Consultation d'un album : planche des seules photos dont des visages sont nommés ; toucher une photo l'ouvre
+// Consultation d'un album : planche des seules photos qui ont des visages (Immich ou outil) ; toucher une photo l'ouvre
 import { compact } from '../ui/layout';
 
 export interface AlbumPhoto {
@@ -7,7 +7,7 @@ export interface AlbumPhoto {
     title: string;
     /** Date en toutes lettres et lieu, réunis */
     details: string;
-    /** « 29 visages nommés » */
+    /** « 62 visages, dont 1 nommé » */
     faces: string;
     /** Vignette (adresse d'un blob), dès qu'elle est arrivée */
     thumbnail?: string;

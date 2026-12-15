@@ -2,7 +2,7 @@
 
 import { formatDateLong } from '../domain/date';
 import type { PhotoMetadata } from '../metadata';
-import type { NamedPhoto, ShareDetails } from './relay';
+import type { FacesPhoto, ShareDetails } from './relay';
 
 export function photoTitle(metadata: PhotoMetadata): string {
     return metadata.title.trim() || 'Photo sans titre';
@@ -14,8 +14,16 @@ export function photoDetails(metadata: PhotoMetadata): string {
     return [metadata.date ? formatDateLong(metadata.date) : '', place].filter(Boolean).join(' · ');
 }
 
-export function namedFaces(photo: NamedPhoto): string {
-    return `${photo.named} visage${photo.named > 1 ? 's' : ''} nommé${photo.named > 1 ? 's' : ''}`;
+/** « 62 visages, dont 1 nommé », « 29 visages nommés », « 3 visages, aucun nommé » */
+export function facesCount(photo: FacesPhoto): string {
+    const faces = `${photo.faces} visage${photo.faces > 1 ? 's' : ''}`;
+    if (photo.named === photo.faces) {
+        return `${faces} nommé${photo.faces > 1 ? 's' : ''}`;
+    }
+    if (photo.named === 0) {
+        return `${faces}, aucun nommé`;
+    }
+    return `${faces}, dont ${photo.named} nommé${photo.named > 1 ? 's' : ''}`;
 }
 
 /** Titre de la planche : le nom de l'album, ou une désignation des photos partagées une à une */

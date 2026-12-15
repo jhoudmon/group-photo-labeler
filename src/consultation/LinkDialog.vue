@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Fabrication d'un lien de consultation (outil en ligne) : on colle le lien de partage d'Immich, l'outil le vérifie
-// par le relais (lien reconnu et valable, mot de passe, téléchargement permis, photos aux visages nommés) et donne le
+// par le relais (lien reconnu et valable, mot de passe, téléchargement permis, photos qui ont des visages) et donne le
 // lien à envoyer. Le mot de passe sert à la vérification seulement : il n'est jamais mis dans le lien.
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { CONSULTATION_PAGE, Relay, RelayError, linkFragment, type ShareDetails } from './relay';
@@ -59,11 +59,11 @@ async function check() {
             };
             return;
         }
-        const named = await relay.namedPhotos(details.photos, (done, total) => (progress.value = `Lecture des photos… ${done} sur ${total}`));
+        const named = await relay.photosWithFaces(details.photos, (done, total) => (progress.value = `Lecture des photos… ${done} sur ${total}`));
         if (named.length === 0) {
             error.value = {
-                title: details.photos.length > 1 ? 'Aucune photo de ce partage n’a de visages nommés.' : 'Cette photo n’a pas de visages nommés.',
-                text: 'Nommez les visages d’une photo de groupe, enregistrez-la, mettez-la dans Immich, puis vérifiez à nouveau.',
+                title: details.photos.length > 1 ? 'Aucune photo de ce partage n’a de visages.' : 'Cette photo n’a pas de visages.',
+                text: 'Ni Immich ni l’outil n’y ont trouvé de visages. Choisissez une photo de groupe, puis vérifiez à nouveau.',
             };
             return;
         }
@@ -103,8 +103,8 @@ function summary(found: { details: ShareDetails; named: number }): string[] {
     const total = details.photos.length;
     const lines = [
         named === total
-            ? `${named} photo${named > 1 ? 's' : ''} de groupe nommée${named > 1 ? 's' : ''}.`
-            : `${named} photo${named > 1 ? 's' : ''} de groupe nommée${named > 1 ? 's' : ''}, sur ${total} photos (les autres ne s’afficheront pas).`,
+            ? `${named} photo${named > 1 ? 's' : ''} avec des visages.`
+            : `${named} photo${named > 1 ? 's' : ''} avec des visages, sur ${total} photos (les autres ne s’afficheront pas).`,
     ];
     if (details.protege) {
         lines.push('Protégé par mot de passe : transmettez-le à part.');

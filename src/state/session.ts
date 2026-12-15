@@ -4,7 +4,8 @@ import { reactive } from 'vue';
 import { readPhoto, writePhoto, type Area, type Face, type PhotoInfo, type PhotoMetadata } from '../metadata';
 import { formatDateInput, parseDateInput } from '../domain/date';
 import { newFaces } from '../domain/merge';
-import { completeNumbering, inferRows, nextFreeNumber } from '../domain/numbering';
+import { completeNumbering, inferRows, nextFreeNumber, renumber } from '../domain/numbering';
+import { fuseFaces, type FusedFace, type ImmichFace } from '../domain/immichFaces';
 import { toDisplay, toStored } from '../domain/orientation';
 import { NameMemory } from '../domain/names';
 import { frameSizeAt } from '../domain/frameSize';
@@ -18,6 +19,8 @@ export interface EditFace {
     row?: number;
     link: string;
     source?: string;
+    /** Visage reconnu par Immich (consultation) : son identifiant dans Immich */
+    immichId?: string;
 }
 
 export interface OpenedFile {
@@ -48,8 +51,11 @@ export const session = reactive({
     dirty: false,
 });
 
-/** Ouvre une photo ; lève une erreur lisible si le fichier n'est pas exploitable */
-export async function openPhoto(file: OpenedFile): Promise<void> {
+/**
+ * Ouvre une photo ; lève une erreur lisible si le fichier n'est pas exploitable. `immich` (consultation) : visages
+ * reconnus par Immich, qui fait foi ; fusionnés avec ceux de la photo, tous numérotés par rangs.
+ */
+export async function openPhoto(file: OpenedFile, immich: ImmichFace[] = []): Promise<void> {
     const photo = readPhoto(file.bytes);
     const type = photo.info.format === 'png' ? 'image/png' : 'image/jpeg';
     const url = URL.createObjectURL(new Blob([file.bytes as BlobPart], { type }));
@@ -67,11 +73,9 @@ export async function openPhoto(file: OpenedFile): Promise<void> {
     const { metadata, info } = photo;
     const width = image.naturalWidth;
     const height = image.naturalHeight;
-    const faces = completeNumbering(
-        metadata.faces.map(face => ({ ...face, area: toDisplay(face.area, info.orientation) })),
-        width,
-        height,
-    );
+    const shown = metadata.faces.map(face => ({ ...face, area: toDisplay(face.area, info.orientation) }));
+    const faces: FusedFace[] = immich.length > 0 ? numberedByRows(fuseFaces(shown, immich), width, height)
+        : completeNumbering(shown, width, height);
     const date = metadata.date || info.cameraDate || '';
     Object.assign(session, {
         file,
@@ -86,11 +90,17 @@ export async function openPhoto(file: OpenedFile): Promise<void> {
         faces: faces.map(toEditFace),
         // Des numéros complétés sont une modification à enregistrer ; la date reprise de l'appareil, non :
         // elle ne sera écrite que si l'on enregistre pour une autre raison
-        dirty: faces.some((f, i) => f.number !== metadata.faces[i].number || f.row !== metadata.faces[i].row),
+        dirty: immich.length === 0
+            && faces.some((f, i) => f.number !== metadata.faces[i].number || f.row !== metadata.faces[i].row),
     });
 }
 
-function toEditFace(face: Face): EditFace {
+function numberedByRows(faces: FusedFace[], width: number, height: number): FusedFace[] {
+    const numbers = renumber(faces, width, height);
+    return faces.map((face, i) => ({ ...face, ...numbers[i] }));
+}
+
+function toEditFace(face: FusedFace): EditFace {
     return {
         id: nextId++,
         area: face.area,
@@ -99,6 +109,7 @@ function toEditFace(face: Face): EditFace {
         row: face.row,
         link: face.link ?? '',
         source: face.source,
+        immichId: face.immichId,
     };
 }
 
