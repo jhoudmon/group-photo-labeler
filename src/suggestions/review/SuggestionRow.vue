@@ -2,9 +2,9 @@
 // Une suggestion à relire, selon l'état de son visage dans Immich :
 // - isolé (aucune personne) : la personne choisie, puis « Accepter » (le visage lui est rattaché) ;
 // - rattaché à une personne, nommée ou non : rien n'est écrit d'ici ; l'analyse et les corrections se font dans Immich
-//   (liens), puis la suggestion se classe « Traitée » ou « Refusée » ;
+//   (liens), puis la suggestion se classe « Fait dans Immich » ou « Refuser » ;
 // - signalé, absent d'Immich : cadre ajustable et personne choisie, puis « Créer le visage et accepter » ;
-// - visage ou photo disparus d'Immich : « Traitée » ou « Refusée ».
+// - visage ou photo disparus d'Immich : « Fait dans Immich » ou « Refuser ».
 // Dans l'historique : ce qui en a été fait, et « Effacer ».
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { edition } from '../../edition/flow';
@@ -125,8 +125,8 @@ const erase = () => act(() => edition!.erase(s.value.id));
           <a v-if="personLink" :href="personLink" target="_blank" rel="noopener noreferrer">Ouvrir la personne dans Immich ↗</a>
         </div>
         <div class="actions">
-          <button type="button" class="primary" :disabled="busy" @click="classify('traitee')">Traitée</button>
-          <button type="button" :disabled="busy" @click="classify('refusee')">Refusée</button>
+          <button type="button" class="primary" :disabled="busy" @click="classify('traitee')">Fait dans Immich</button>
+          <button type="button" :disabled="busy" @click="classify('refusee')">Refuser</button>
         </div>
       </template>
 
@@ -146,8 +146,8 @@ const erase = () => act(() => edition!.erase(s.value.id));
           {{ state === 'photo-absente' ? 'Cette photo n’est plus dans Immich.' : 'Ce visage n’est plus sur la photo dans Immich.' }}
         </span>
         <div class="actions">
-          <button type="button" :disabled="busy" @click="classify('traitee')">Traitée</button>
-          <button type="button" :disabled="busy" @click="classify('refusee')">Refusée</button>
+          <button type="button" :disabled="busy" @click="classify('traitee')">Fait dans Immich</button>
+          <button type="button" :disabled="busy" @click="classify('refusee')">Refuser</button>
         </div>
       </template>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
