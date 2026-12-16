@@ -135,7 +135,14 @@ export async function saveToImmich(): Promise<SaveResult> {
     const failed = faces
         .map((face, i) => ({ face, outcome: result.faces[i] }))
         .filter(({ outcome }) => !outcome?.ok)
-        .map(({ face, outcome }) => ({ ...face, error: outcome?.message ?? 'Échec de l’enregistrement.' }));
+        .map(({ face, outcome }) => ({
+            ...face,
+            // personne créée avant l'échec du visage : le nouvel essai la reprend, sans créer un doublon vide
+            ...(outcome?.personne && !(face.person && 'id' in face.person)
+                ? { person: { id: outcome.personne, name: face.person && 'newName' in face.person ? face.person.newName : '' } }
+                : {}),
+            error: outcome?.message ?? 'Échec de l’enregistrement.',
+        }));
     const [photo] = await edition!.photos([context.photo]);
     const item = flow.board?.photos.find(p => p.photo.id === context.photo);
     if (item && photo) {

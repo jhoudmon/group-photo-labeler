@@ -64,7 +64,8 @@ export interface FaceToCreate {
 }
 
 export interface SaveResult {
-    faces: { ok: boolean; message?: string }[];
+    /** personne : celle à laquelle le visage est (ou devait être) rattaché, créée au besoin même si le visage a échoué */
+    faces: { ok: boolean; message?: string; personne?: string }[];
     rows: number;
 }
 
