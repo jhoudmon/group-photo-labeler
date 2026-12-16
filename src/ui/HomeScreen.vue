@@ -1,14 +1,33 @@
 <script setup lang="ts">
 // Accueil : déposer ou choisir une photo ; en ligne, fabriquer un lien de consultation d'un partage Immich
-import { ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { edition } from '../edition/flow';
 import LinkDialog from '../consultation/LinkDialog.vue';
 import { droppedFile } from '../io/files';
 import type { OpenedFile } from '../state/session';
 import { online } from '../online';
 
-const emit = defineEmits<{ choose: []; dropped: [file: OpenedFile]; immich: []; complete: [link: string, token?: string] }>();
+const emit = defineEmits<{ choose: []; dropped: [file: OpenedFile]; immich: []; complete: [link: string, token?: string]; review: [] }>();
 const over = ref(false);
 const linkDialog = ref(false);
+/** Suggestions des visiteurs en attente de relecture (compteur), relu au retour sur l'onglet */
+const pending = ref<number>();
+
+async function count() {
+    try {
+        pending.value = await edition?.pendingSuggestions();
+    } catch {
+        pending.value = undefined;
+    }
+}
+const onVisible = () => document.visibilityState === 'visible' && count();
+onMounted(() => {
+    if (edition) {
+        count();
+        document.addEventListener('visibilitychange', onVisible);
+    }
+});
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible));
 
 async function onDrop(event: DragEvent) {
     over.value = false;
@@ -55,6 +74,17 @@ async function onDrop(event: DragEvent) {
         </div>
         <button type="button" class="outline" @click="emit('immich')">Ouvrir depuis Immich…</button>
       </div>
+      <div v-if="online?.edition" class="share">
+        <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="logo"><path d="M4 5h16v11H8l-4 4z" /><path d="M8 9h8M8 12h5" /></svg>
+        <div class="share-text">
+          <span class="share-title">
+            Suggestions des visiteurs
+            <span v-if="pending" class="counter" :aria-label="`${pending} à relire`">{{ pending }}</span>
+          </span>
+          <span>{{ pending ? `${pending} suggestion${pending > 1 ? 's' : ''} à relire.` : 'Aucune suggestion à relire.' }} Les noms et les visages proposés par ceux à qui vous avez envoyé un lien.</span>
+        </div>
+        <button type="button" class="outline" @click="emit('review')">Suggestions…</button>
+      </div>
       <div v-if="online?.consultation" class="share">
         <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="logo"><path d="M10 14a4 4 0 0 0 5.6 0l3-3a4 4 0 0 0-5.6-5.6l-1 1" /><path d="M14 10a4 4 0 0 0-5.6 0l-3 3a4 4 0 0 0 5.6 5.6l1-1" /></svg>
         <div class="share-text">
@@ -88,6 +118,7 @@ async function onDrop(event: DragEvent) {
 </template>
 
 <style scoped>
+.counter { margin-left: 6px; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 10px; background: var(--accent); color: #fff; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; }
 .home { min-height: 100vh; display: flex; flex-direction: column; background: var(--ground); }
 header {
   min-height: 64px; box-sizing: border-box; padding: 10px 20px; display: flex; align-items: center; gap: 12px;

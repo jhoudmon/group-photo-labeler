@@ -12,11 +12,14 @@ import ViewerScreen from './ui/ViewerScreen.vue';
 import { notify } from './ui/notices';
 import NoticeList from './ui/NoticeList.vue';
 import { preloadDetector } from './state/autoFrame';
+import ReviewScreen from './suggestions/review/ReviewScreen.vue';
 
 /** Ce qu'on demande d'ouvrir pendant que des modifications ne sont pas enregistrées */
 type Request = OpenedFile | 'pick' | { board: BoardPhoto } | 'to-board' | 'home';
 const confirming = ref<Request>();
 const openDialog = ref(false);
+/** Écran des suggestions des visiteurs */
+const reviewing = ref(false);
 
 async function load(file: OpenedFile) {
     try {
@@ -111,7 +114,8 @@ onBeforeUnmount(() => {
     @back="request('to-board')" @home="request('home')"
   />
   <BoardScreen v-else-if="flow.board" @open="request({ board: $event })" @home="request('home')" />
-  <HomeScreen v-else @choose="request()" @dropped="request" @immich="openDialog = true" @complete="completeShare" />
+  <ReviewScreen v-else-if="reviewing" @home="reviewing = false" />
+  <HomeScreen v-else @choose="request()" @dropped="request" @immich="openDialog = true" @complete="completeShare" @review="reviewing = true" />
   <OpenDialog v-if="openDialog" @close="openDialog = false" @opened="openDialog = false; preloadDetector()" />
 
   <div v-if="confirming" class="backdrop" @keydown.esc="confirming = undefined">

@@ -12,7 +12,10 @@ export type ShareRef = { cle: string } | { slug: string } | { lien: string };
 /** Cas de refus rendus par le relais ; « trop-d-essais » : limite de nginx, « reseau » : relais injoignable */
 export type RefusalCode =
     | 'pas-un-lien' | 'lien-expire' | 'mot-de-passe' | 'mot-de-passe-faux' | 'trop-de-photos' | 'telechargement'
-    | 'photo-introuvable' | 'format' | 'indisponible' | 'trop-d-essais' | 'reseau';
+    | 'photo-introuvable' | 'format' | 'indisponible' | 'trop-d-essais' | 'reseau'
+    // suggestions des visiteurs
+    | 'photo-absente' | 'visage-absent' | 'nom-manquant' | 'trop-long' | 'trop-de-suggestions' | 'suggestion-traitee'
+    | 'demande';
 
 export class RelayError extends Error {
     constructor(readonly code: RefusalCode, message: string) {
@@ -48,7 +51,8 @@ const NO_METADATA: PhotoMetadata = { title: '', date: '', location: { sublocatio
 
 const KNOWN_CODES: RefusalCode[] = [
     'pas-un-lien', 'lien-expire', 'mot-de-passe', 'mot-de-passe-faux', 'trop-de-photos', 'telechargement',
-    'photo-introuvable', 'format', 'indisponible',
+    'photo-introuvable', 'format', 'indisponible', 'photo-absente', 'visage-absent', 'nom-manquant', 'trop-long',
+    'trop-de-suggestions', 'suggestion-traitee', 'demande',
 ];
 
 /** Lot de photos dont le relais lit les blocs XMP en une demande */
@@ -61,7 +65,7 @@ export class Relay {
         return new Relay(this.address, this.share, token);
     }
 
-    private async post(path: string, body: Record<string, unknown> = {}): Promise<Response> {
+    private async post(path: string, body: Record<string, unknown> = {}, tooMany = 'Trop d’essais. Réessayez dans une minute.'): Promise<Response> {
         let response: Response;
         try {
             response = await fetch(`${this.address}/${path}`, {
@@ -79,7 +83,7 @@ export class Relay {
             return response;
         }
         if (response.status === 429) {
-            throw new RelayError('trop-d-essais', 'Trop d’essais. Réessayez dans une minute.');
+            throw new RelayError('trop-d-essais', tooMany);
         }
         const refusal = await response.json().catch(() => undefined);
         const code = KNOWN_CODES.find(c => c === refusal?.code) ?? 'indisponible';
@@ -133,6 +137,52 @@ export class Relay {
     async original(id: string): Promise<Uint8Array> {
         return new Uint8Array(await (await this.post('photo', { photos: [id] })).arrayBuffer());
     }
+
+    // ---------- suggestions des visiteurs ----------
+
+    /** Le brouillon envoyé d'un coup : toutes les propositions sont gardées, ou aucune (la raison du refus est rendue) */
+    async sendSuggestions(visitor: string, author: string, proposals: ProposalToSend[]): Promise<SentSuggestion[]> {
+        const response = await this.post('suggestions/envoyer', { visiteur: visitor, auteur: author, propositions: proposals },
+            'Trop d’envois depuis cette connexion. Réessayez dans une heure : vos propositions restent prêtes.');
+        return (await response.json()).suggestions;
+    }
+
+    /** Propositions de ce visiteur encore en attente de relecture, sur ce partage */
+    async mySuggestions(visitor: string): Promise<SentSuggestion[]> {
+        return (await (await this.post('suggestions/miennes', { visiteur: visitor })).json()).suggestions;
+    }
+
+    async changeSuggestion(visitor: string, id: string, name: string, comment: string): Promise<SentSuggestion> {
+        const response = await this.post('suggestions/modifier', { visiteur: visitor, id, nom: name, commentaire: comment },
+            'Trop de modifications depuis cette connexion. Réessayez dans une heure.');
+        return (await response.json()).suggestion;
+    }
+
+    async withdrawSuggestion(visitor: string, id: string): Promise<void> {
+        await this.post('suggestions/retirer', { visiteur: visitor, id },
+            'Trop de modifications depuis cette connexion. Réessayez dans une heure.');
+    }
+}
+
+/** Proposition envoyée : un visage d'Immich (`visage`) ou un visage signalé (`cadre`) */
+export interface ProposalToSend {
+    photo: string;
+    visage?: string;
+    cadre?: { x: number; y: number; largeur: number; hauteur: number };
+    nom: string;
+    commentaire: string;
+}
+
+/** Proposition envoyée, en attente de relecture */
+export interface SentSuggestion {
+    id: string;
+    photo: string;
+    visage: string | null;
+    sorte: 'nommer' | 'autre-nom' | 'signaler';
+    cadre: { x: number; y: number; largeur: number; hauteur: number };
+    nom: string;
+    commentaire: string;
+    cree: string;
 }
 
 interface RelayedXmp {

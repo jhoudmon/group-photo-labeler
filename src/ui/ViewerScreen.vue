@@ -6,7 +6,9 @@
 // pour revenir à la planche d'un album. Photo d'Immich ouverte dans l'outil (`session.immich`) : visages d'Immich
 // verrouillés, visages ajoutés, « Rangs… », « Enregistrer dans Immich » ; ni titre, date ou lieu, ni fichier à enregistrer
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import { dateValue, displayMetadata, markSaved, mergeFrom, removeFace, savedBytes, session, updateFace } from '../state/session';
+import { dateValue, displayMetadata, markSaved, mergeFrom, photoFaces, removeFace, savedBytes, session, updateFace } from '../state/session';
+import { visitor } from '../suggestions/visitor';
+import { visitorUi } from '../suggestions/ui';
 import { compact } from './layout';
 import FaceSheet from './FaceSheet.vue';
 import PhoneMenu, { type PhoneAction } from './PhoneMenu.vue';
@@ -79,7 +81,8 @@ const subtitle = computed(() => {
     const place = [session.location.city, session.location.country].filter(Boolean).join(', ') || session.location.sublocation;
     const date = dateValue();
     const when = date.ok && date.xmp ? formatDateLong(date.xmp) : '';
-    const count = `${session.faces.length} visage${session.faces.length > 1 ? 's' : ''}`;
+    const shown = photoFaces().length;
+    const count = `${shown} visage${shown > 1 ? 's' : ''}`;
     return [place, when, count].filter(Boolean).join(' · ');
 });
 
@@ -135,8 +138,18 @@ function onPhoneAction(action: PhoneAction) {
         captioned: () => exportPhoto('captioned'),
         save: () => (session.immich ? openSaveDialog() : save()),
         copy: saveCopy,
+        signal: startSignal,
     };
     actions[action]();
+}
+
+/** Consultation : le prochain toucher sur la photo pose le cadre d'un visage oublié */
+function startSignal() {
+    selectedId.value = undefined;
+    visitorUi.signalling = !visitorUi.signalling;
+    if (visitorUi.signalling) {
+        notify('Touchez le visage oublié, de préférence sur le nez.');
+    }
 }
 
 function pick(id: number) {
@@ -219,7 +232,7 @@ async function exportPhoto(kind: ExportKind) {
             width: session.width,
             height: session.height,
             metadata: displayMetadata(),
-            faces: session.faces.map(f => ({ area: f.area, name: f.name, number: f.number, row: f.row })),
+            faces: photoFaces().map(f => ({ area: f.area, name: f.name, number: f.number, row: f.row })),
         };
         const bytes = kind === 'numbered' ? await numberedPhoto(source) : await captionedPhoto(source);
         const name = exportName(session.file.name, kind === 'numbered' ? 'numerotee' : 'legendee');
@@ -267,6 +280,9 @@ onBeforeUnmount(cancelRenumber);
 
 function onKey(event: KeyboardEvent) {
     if (props.readOnly) {
+        if (event.key === 'Escape' && visitorUi.signalling) {
+            visitorUi.signalling = false;
+        }
         return;
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && !preview.active) {
@@ -323,7 +339,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
         </div>
       </div>
       <div class="actions">
-        <span class="read-only-note">Consultation&nbsp;: rien ne peut être modifié</span>
+        <span v-if="!visitor.enabled" class="read-only-note">Consultation&nbsp;: rien ne peut être modifié</span>
+        <span v-else class="read-only-note">Touchez un visage pour proposer un nom</span>
+        <button v-if="visitor.enabled" type="button" :class="{ active: visitorUi.signalling }" :aria-pressed="visitorUi.signalling" @click="startSignal">
+          {{ visitorUi.signalling ? 'Annuler le signalement' : 'Signaler un visage' }}
+        </button>
         <ExportMenu :busy="exporting" @export="exportPhoto" />
       </div>
     </header>
@@ -415,7 +435,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
     </div>
     <PhoneMenu
       v-if="compact && menuOpen" :can-replace="canReplace" :sign-out="readOnly ? undefined : online?.signOut" :read-only="readOnly"
-      :immich="!!session.immich" @close="menuOpen = false" @action="onPhoneAction"
+      :immich="!!session.immich" :suggest="readOnly && visitor.enabled" @close="menuOpen = false" @action="onPhoneAction"
     />
     <SaveDialog v-if="saveDialog" @close="saveDialog = false" />
   </div>
@@ -483,6 +503,7 @@ header.phone.with-back { padding-left: 4px; }
 .actions button.primary { border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 600; }
 .actions button.primary:hover { background: var(--accent-strong); }
 .actions button:disabled { opacity: 0.6; cursor: default; }
+.actions button.active { border-color: #f2994a; background: #fdf0e3; }
 .separator { width: 1px; height: 28px; background: var(--line); }
 .sign-out { margin-left: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .sign-out:hover { color: var(--ink); }

@@ -4,6 +4,8 @@
 import { computed, ref, watch } from 'vue';
 import FaceEditor from './FaceEditor.vue';
 import type { EditFace } from '../state/session';
+import VisitorFaceBlock from '../suggestions/VisitorFaceBlock.vue';
+import { visitor } from '../suggestions/visitor';
 
 const props = defineProps<{ face: EditFace; readOnly?: boolean }>();
 const emit = defineEmits<{ close: []; save: [name: string, link: string]; remove: [] }>();
@@ -33,9 +35,10 @@ defineExpose({
     <FaceEditor v-if="editing" ref="editor" :face="face" sheet @close="onEditorClose" @next="onEditorClose" @skip="editing = false" @remove="emit('remove')" />
     <template v-else>
       <div class="who">
-        <span class="number" :class="{ unnamed: !face.name }">{{ face.number }}</span>
+        <span class="number" :class="{ unnamed: !face.name }">{{ face.suggestion ? '+' : face.number }}</span>
         <div class="text">
-          <span class="name" :class="{ unnamed: !face.name }">{{ face.name || 'Sans nom' }}</span>
+          <span v-if="face.suggestion" class="name">Visage signalé</span>
+          <span v-else class="name" :class="{ unnamed: !face.name }">{{ face.name || 'Sans nom' }}</span>
           <span v-if="face.row" class="row">Rang {{ face.row }}</span>
         </div>
         <button type="button" class="close" aria-label="Fermer" @click="emit('close')">
@@ -46,6 +49,7 @@ defineExpose({
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6" /><path d="M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
         Ouvrir la fiche
       </a>
+      <VisitorFaceBlock v-if="readOnly && visitor.enabled" :face="face" @close="emit('close')" />
       <button v-if="!readOnly" type="button" :class="face.name ? 'secondary' : 'primary'" @click="editing = true">
         {{ face.name ? 'Corriger le nom ou le lien' : 'Nommer ce visage' }}
       </button>

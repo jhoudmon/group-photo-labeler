@@ -8,7 +8,10 @@ import { toDisplay } from '../domain/orientation';
 
 export type EditionCode =
     | 'pas-un-lien' | 'introuvable' | 'trop-de-photos' | 'format' | 'refuse' | 'mot-de-passe' | 'lien-expire'
-    | 'indisponible' | 'reseau';
+    | 'indisponible' | 'reseau'
+    // relecture des suggestions
+    | 'rattache' | 'visage-trouve' | 'visage-absent' | 'photo-absente' | 'personne-manquante' | 'deja-relue'
+    | 'suggestion-inconnue';
 
 export class EditionError extends Error {
     constructor(readonly code: EditionCode, message: string) {
@@ -18,6 +21,7 @@ export class EditionError extends Error {
 
 const KNOWN_CODES: EditionCode[] = [
     'pas-un-lien', 'introuvable', 'trop-de-photos', 'format', 'refuse', 'mot-de-passe', 'lien-expire', 'indisponible',
+    'rattache', 'visage-trouve', 'visage-absent', 'photo-absente', 'personne-manquante', 'deja-relue', 'suggestion-inconnue',
 ];
 
 /** Ce que désigne un lien d'Immich ouvert : une photo, ou les photos d'un album ou d'un partage */
@@ -62,6 +66,41 @@ export interface FaceToCreate {
 export interface SaveResult {
     faces: { ok: boolean; message?: string }[];
     rows: number;
+}
+
+type Area = { x: number; y: number; w: number; h: number };
+
+/** État dans Immich du visage d'une suggestion à relire */
+export interface ImmichState {
+    etat: 'isole' | 'personne' | 'a-creer' | 'visage-absent' | 'photo-absente';
+    visage?: string;
+    cadre?: { x: number; y: number; largeur: number; hauteur: number };
+    personne?: string;
+    personneNom?: string;
+}
+
+export interface ReviewSuggestion {
+    id: string;
+    sorte: 'nommer' | 'autre-nom' | 'signaler';
+    photo: string;
+    visage: string | null;
+    cadre: { x: number; y: number; largeur: number; hauteur: number };
+    nom: string;
+    commentaire: string;
+    auteur: string;
+    cree: string;
+    etat: 'attente' | 'acceptee' | 'traitee' | 'refusee';
+    traite: string | null;
+    personne: string | null;
+    personneNom: string | null;
+    immich?: ImmichState;
+}
+
+export interface ReviewPhoto {
+    id: string;
+    titre?: string;
+    absente?: boolean;
+    suggestions: ReviewSuggestion[];
 }
 
 const NO_METADATA: PhotoMetadata = { title: '', date: '', location: { sublocation: '', city: '', country: '' }, faces: [] };
@@ -127,6 +166,38 @@ export class Edition {
         const body = await (await this.post('personnes', { nom: name })).json();
         return (body.personnes as { id: string; nom: string; motsCommuns: number }[])
             .map(p => ({ id: p.id, name: p.nom, common: p.motsCommuns }));
+    }
+
+    // ---------- relecture des suggestions des visiteurs ----------
+
+    async pendingSuggestions(): Promise<number> {
+        return (await (await this.post('suggestions/compte', {})).json()).attente;
+    }
+
+    /** « À relire » (état de chaque visage relu dans Immich) ou historique (avec la recherche), par photo */
+    async suggestions(view: 'attente' | 'historique', search = ''): Promise<ReviewPhoto[]> {
+        return (await (await this.post('suggestions/liste', { vue: view, recherche: search })).json()).photos;
+    }
+
+    /** Accepte : personne existante, nouvelle avec ce nom, ou nouvelle sans nom ; cadre ajusté d'un visage signalé */
+    async accept(id: string, person: { id: string } | { newName: string }, frame?: Area): Promise<ReviewSuggestion> {
+        const body = await (await this.post('suggestions/accepter', {
+            id, ...('id' in person ? { personne: person.id } : { nouvelle: person.newName }),
+            ...(frame ? { cadre: toRelayedFrame(frame) } : {}),
+        })).json();
+        return body.suggestion;
+    }
+
+    async classify(id: string, state: 'traitee' | 'refusee'): Promise<ReviewSuggestion> {
+        return (await (await this.post('suggestions/classer', { id, etat: state })).json()).suggestion;
+    }
+
+    async erase(id: string): Promise<void> {
+        await this.post('suggestions/effacer', { id });
+    }
+
+    async suggestionThumbnail(id: string): Promise<Blob> {
+        return (await this.post('suggestions/vignette', { id })).blob();
     }
 
     /** Crée les visages dans Immich (un échec n'arrête pas les autres) et garde les rangs corrigés */

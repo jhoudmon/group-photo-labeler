@@ -3,10 +3,10 @@
 // travail d'ordinateur) ; en consultation (`readOnly`), la photo et les visages, et les exports seulement
 import { onBeforeUnmount, onMounted } from 'vue';
 
-export type PhoneAction = 'panel' | 'open' | 'detect' | 'merge' | 'numbered' | 'captioned' | 'save' | 'copy';
+export type PhoneAction = 'panel' | 'open' | 'detect' | 'merge' | 'numbered' | 'captioned' | 'save' | 'copy' | 'signal';
 
 /** Adresse de déconnexion (version en ligne seulement) : dernière ligne du menu */
-defineProps<{ canReplace: boolean; signOut?: string; readOnly?: boolean; immich?: boolean }>();
+defineProps<{ canReplace: boolean; signOut?: string; readOnly?: boolean; immich?: boolean; suggest?: boolean }>();
 const emit = defineEmits<{ action: [action: PhoneAction]; close: [] }>();
 
 function choose(action: PhoneAction) {
@@ -36,6 +36,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
         <span class="group">Visages</span>
         <button type="button" @click="choose('detect')">Détecter les visages</button>
         <button type="button" @click="choose('merge')">Ajouter les visages d’une autre photo…</button>
+      </template>
+      <template v-if="suggest">
+        <span class="group">Proposer</span>
+        <button type="button" @click="choose('signal')">Signaler un visage oublié</button>
       </template>
       <span class="group">Exporter</span>
       <button type="button" @click="choose('numbered')">Photo numérotée</button>

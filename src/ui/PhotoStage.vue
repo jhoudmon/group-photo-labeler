@@ -4,9 +4,13 @@
 // déplacement et redimensionnement du visage choisi, saisie de son nom.
 // Sur téléphone (`compact`) : toucher un endroit libre n'ajoute rien (on y déplace la photo), seul l'appui long ajoute ;
 // la saisie se fait dans le panneau du bas (FaceSheet), géré par la visionneuse.
-// En consultation (`readOnly`) : rien ne s'ajoute, ne se déplace ni ne se saisit ; un visage touché montre son nom
+// En consultation (`readOnly`) : rien ne s'ajoute, ne se déplace ni ne se saisit ; un visage touché montre son nom et ce
+// que le visiteur peut proposer ; « Signaler un visage » pose un cadre d'un toucher, que le visiteur ajuste
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { addFace, moveFace, nextUnnamed, removeFace, session, updateFace, type EditFace } from '../state/session';
+import { addFace, addSignalledFace, moveFace, nextUnnamed, removeFace, session, updateFace, type EditFace } from '../state/session';
+import VisitorFaceBlock from '../suggestions/VisitorFaceBlock.vue';
+import { visitor } from '../suggestions/visitor';
+import { visitorUi } from '../suggestions/ui';
 import type { ViewportControl } from './viewport';
 import FaceEditor from './FaceEditor.vue';
 import ImmichFaceEditor from '../edition/ImmichFaceEditor.vue';
@@ -92,7 +96,7 @@ const shownFaces = computed(() => session.faces
             hidden: mode === 'none' && !highlighted,
             thin: !highlighted && rect.height < THIN_BELOW,
             // au doigt, les poignées cacheraient un petit visage : on zoome d'abord pour redimensionner
-            handles: isSelected && !props.readOnly && !face.locked && (!props.compact || Math.min(rect.width, rect.height) >= HANDLES_FROM),
+            handles: isSelected && (!props.readOnly || editableSignal(face)) && !face.locked && (!props.compact || Math.min(rect.width, rect.height) >= HANDLES_FROM),
             showNumber: highlighted || mode === 'numbers' || mode === 'names',
             showName: highlighted || (mode === 'names' && rect.height >= NAME_FROM),
             style,
@@ -237,11 +241,11 @@ function onPointerDown(event: PointerEvent, face?: EditFace, corner?: string) {
     }
     if (preview.active) {
         gesture.value = { kind: 'pan', startX: p.x, startY: p.y, lastX: p.x, lastY: p.y, moved: false, face };
-    } else if (props.readOnly) {
+    } else if (props.readOnly && !(face && editableSignal(face) && (corner || face.id === props.selectedId))) {
         gesture.value = { kind: 'pan', startX: p.x, startY: p.y, lastX: p.x, lastY: p.y, moved: false, face };
     } else if (corner && face && !face.locked) {
         gesture.value = { kind: 'resize', face, corner, area: { ...face.area } };
-    } else if (event.shiftKey) {
+    } else if (event.shiftKey && !props.readOnly) {
         gesture.value = { kind: 'draw', startX: p.x, startY: p.y, x: p.x, y: p.y };
     } else if (face && face.id === props.selectedId && !face.locked) {
         gesture.value = { kind: 'move', face, startX: p.x, startY: p.y, area: { ...face.area }, moved: false };
@@ -371,12 +375,27 @@ function onPointerUp(event: PointerEvent) {
     }
 }
 
+/** Consultation : visage signalé par le visiteur, pas encore envoyé (son cadre se déplace et se redimensionne) */
+function editableSignal(face: EditFace): boolean {
+    return !!face.suggestion && !face.locked;
+}
+
 function inside(point: { x: number; y: number }) {
     return point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1;
 }
 
 /** Clic sur un endroit libre : ferme la saisie en cours, sinon ajoute un visage (après le délai d'un double-clic) */
 function clickOnPhoto(x: number, y: number) {
+    if (props.readOnly && visitorUi.signalling) {
+        const point = props.viewport.toImage(x, y);
+        if (inside(point)) {
+            const face = addSignalledFace(point);
+            visitorUi.signalling = false;
+            emit('select', face.id);
+            fitNewFace(face.id);
+        }
+        return;
+    }
     if (selected.value) {
         closeEditor();
         return;
@@ -508,12 +527,12 @@ defineExpose({ applyEditor });
 
     <div
       v-for="item in shownFaces" :key="item.face.id" class="face"
-      :class="{ unnamed: !item.face.name && !preview.active, pending: !!session.immich && !item.face.locked && !item.face.fromFile && !preview.active, 'from-file': !!session.immich && !!item.face.fromFile && !item.face.locked && !preview.active, selected: item.isSelected, highlighted: item.highlighted, hidden: item.hidden, thin: item.thin, chosen: item.chosen, dimmed: item.dimmed, preview: preview.active }"
+      :class="{ signalled: !!item.face.suggestion, unnamed: !item.face.name && !preview.active, pending: !!session.immich && !item.face.locked && !item.face.fromFile && !preview.active, 'from-file': !!session.immich && !!item.face.fromFile && !item.face.locked && !preview.active, selected: item.isSelected, highlighted: item.highlighted, hidden: item.hidden, thin: item.thin, chosen: item.chosen, dimmed: item.dimmed, preview: preview.active }"
       :style="item.style"
       @pointerdown.stop="onPointerDown($event, item.face)"
       @pointerenter="hovered = item.face.id" @pointerleave="hovered === item.face.id && (hovered = undefined)"
     >
-      <span v-if="item.showNumber" class="badge">{{ item.number }}</span>
+      <span v-if="item.showNumber" class="badge">{{ item.face.suggestion ? '+' : item.number }}</span>
       <span v-if="item.showName" class="chip">{{ item.face.name || '?' }}</span>
       <template v-if="item.handles">
         <span
@@ -556,9 +575,10 @@ defineExpose({ applyEditor });
       @pointerdown.stop @dblclick.stop @wheel.stop
     >
       <div class="who">
-        <span class="card-number">{{ selected.number }}</span>
+        <span class="card-number">{{ selected.suggestion ? '+' : selected.number }}</span>
         <div class="card-text">
-          <span class="card-name" :class="{ unnamed: !selected.name }">{{ selected.name || 'Sans nom' }}</span>
+          <span v-if="selected.suggestion" class="card-name">Visage signalé</span>
+          <span v-else class="card-name" :class="{ unnamed: !selected.name }">{{ selected.name || 'Sans nom' }}</span>
           <span v-if="selected.row" class="card-row">Rang {{ selected.row }}</span>
         </div>
         <button type="button" class="card-close" aria-label="Fermer" @click="emit('select', undefined)">
@@ -566,6 +586,7 @@ defineExpose({ applyEditor });
         </button>
       </div>
       <a v-if="selectedLink" class="card-link" :href="selectedLink" target="_blank" rel="noopener noreferrer">Ouvrir la fiche</a>
+      <VisitorFaceBlock v-if="visitor.enabled" :face="selected" @close="emit('select', undefined)" />
     </section>
 
     <div class="zoom" :class="{ compact }" @pointerdown.stop @dblclick.stop>
@@ -593,8 +614,11 @@ defineExpose({ applyEditor });
       <template v-if="preview.active">
         Le fil relie les visages d’un rang dans l’ordre des numéros · <strong>Clic</strong> : changer un visage de rang · Zoomez pour lire les numéros
       </template>
+      <template v-else-if="readOnly && visitorUi.signalling">
+        <strong>Touchez le visage oublié</strong>, de préférence sur le nez · Échap&nbsp;: annuler
+      </template>
       <template v-else-if="readOnly">
-        <strong>Glisser</strong> : déplacer · <strong>Clic sur un visage</strong> : voir son nom
+        <strong>Glisser</strong> : déplacer · <strong>Clic sur un visage</strong> : voir son nom<template v-if="visitor.enabled"> ou proposer un nom</template>
       </template>
       <template v-else-if="session.immich">
         <strong>Clic</strong> : ajouter un visage · <strong>Maj + glisser</strong> : tracer un cadre · Les visages d’Immich ne se déplacent pas
@@ -628,6 +652,7 @@ defineExpose({ applyEditor });
 /* photo d'Immich : visage ajouté, pas encore enregistré ; visage venu du fichier, absent d'Immich */
 .face.pending { border-style: dashed; border-color: #f2c94c; }
 .face.from-file { border-style: dashed; border-color: #b39ddb; }
+.face.signalled { border-style: dashed; border-color: #f2994a; }
 .face.selected { border: 3px solid var(--selected); cursor: move; z-index: 2; }
 .badge {
   position: absolute; left: -12px; top: -12px; min-width: 24px; height: 24px; padding: 0 5px; box-sizing: border-box;

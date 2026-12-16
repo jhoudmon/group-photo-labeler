@@ -2,8 +2,12 @@
 // Consultation (page /voir#<partage>) : les photos d'un partage qui ont des visages (Immich ou outil), sans aucun geste de
 // modification. Le partage est lu par le relais du serveur ; la page garde en mémoire, tant qu'elle est ouverte, le
 // jeton rendu par la vérification du mot de passe (une page rechargée le redemande).
-import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { closePhoto, openPhoto, session } from '../state/session';
+import { changeDraft, startSuggestions, visitor, type DraftItem } from '../suggestions/visitor';
+import { showSignalled, visitorRelay, visitorUi } from '../suggestions/ui';
+import ProposalDialog from '../suggestions/ProposalDialog.vue';
+import DraftBar from '../suggestions/DraftBar.vue';
 import ViewerScreen from '../ui/ViewerScreen.vue';
 import NoticeList from '../ui/NoticeList.vue';
 import { notify } from '../ui/notices';
@@ -77,6 +81,7 @@ async function load() {
             faces: facesCount(photo),
         }));
         several.value = named.length > 1;
+        startSuggestions(share!, relay.value!).catch(() => undefined);
         if (several.value) {
             phase.value = 'album';
             loadThumbnails(current);
@@ -128,6 +133,10 @@ async function open(id: string) {
         // titre d'Immich, qui fait foi ; rien n'est modifiable : des numéros complétés à l'ouverture ne sont pas une
         // modification
         session.title = photo.title;
+        visitorUi.photo = photo.id;
+        visitorUi.photoTitle = photo.title;
+        visitorUi.signalling = false;
+        showSignalled(photo.id);
         session.dirty = false;
         phase.value = 'photo';
     } catch (error) {
@@ -142,6 +151,7 @@ async function open(id: string) {
 }
 
 function back() {
+    visitorUi.signalling = false;
     closePhoto();
     phase.value = 'album';
 }
@@ -172,9 +182,31 @@ onMounted(() => {
     }
     relay.value = new Relay(props.relay, share);
     load();
+    window.addEventListener('beforeunload', onBeforeUnload);
 });
 
+/** Le relais suit le jeton du mot de passe : les suggestions passent par le même */
+watch(relay, value => (visitorRelay.value = value), { immediate: true });
+
+/** Propositions prêtes mais pas envoyées : le navigateur demande confirmation avant de quitter la page */
+function onBeforeUnload(event: BeforeUnloadEvent) {
+    if (visitor.draft.length > 0) {
+        event.preventDefault();
+    }
+}
+
+/** Un visage signalé du brouillon déplacé ou redimensionné : son cadre suit */
+watch(() => session.faces.filter(f => f.suggestion?.kind === 'draft').map(f => ({ key: f.suggestion!.key, area: { ...f.area } })),
+    moved => moved.forEach(({ key, area }) => changeDraft(key, { area })), { deep: true });
+
+/** La proposition vise-t-elle encore une photo du partage et, pour un visage d'Immich, un visage de cette photo ? */
+function stillThere(item: DraftItem): boolean {
+    const photo = named.find(p => p.id === item.photo);
+    return !!photo && (!item.face || photo.immich.some(f => f.id === item.face));
+}
+
 onBeforeUnmount(() => {
+    window.removeEventListener('beforeunload', onBeforeUnload);
     loadId++;
     revokeThumbnails();
     closePhoto();
@@ -188,5 +220,7 @@ onBeforeUnmount(() => {
     v-else :key="phase" :kind="phase === 'photo' ? 'loading' : phase" :progress="progress"
     :password-error="passwordError" :busy="busy" @password="signIn" @retry="load"
   />
+  <DraftBar v-if="visitor.enabled" :still-there="stillThere" />
+  <ProposalDialog v-if="visitorUi.dialog" :key="JSON.stringify(visitorUi.dialog)" />
   <NoticeList />
 </template>

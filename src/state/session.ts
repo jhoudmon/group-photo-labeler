@@ -33,6 +33,11 @@ export interface EditFace {
     person?: PersonChoice;
     /** Échec de sa création dans Immich, au dernier enregistrement */
     error?: string;
+    /**
+     * Consultation : visage signalé par le visiteur, absent d'Immich (« nouveau » : en cours de tracé ; « brouillon » :
+     * dans ses propositions ; « envoyé » : en attente de relecture, figé). Ni numéroté, ni exporté, ni compté.
+     */
+    suggestion?: { kind: 'new' | 'draft' | 'sent'; key: string };
 }
 
 export type PersonChoice = { id: string; name: string } | { newName: string };
@@ -311,6 +316,27 @@ export function addFace(at: { x: number; y: number }, size?: { w: number; h: num
         assignRows();
     }
     changed();
+    return session.faces[session.faces.length - 1];
+}
+
+/** Visages de la photo, sans les visages signalés par le visiteur (consultation) */
+export function photoFaces(): EditFace[] {
+    return session.faces.filter(f => !f.suggestion);
+}
+
+/** Consultation : visage signalé par le visiteur, posé à un endroit (taille des voisins), sans numéro */
+export function addSignalledFace(at: { x: number; y: number }, area?: Area, suggestion: EditFace['suggestion'] = { kind: 'new', key: '' }): EditFace {
+    const { w, h } = area ?? frameSizeAt(at, photoFaces().map(f => f.area), session.width, session.height);
+    const face: EditFace = {
+        id: nextId++,
+        area: area ?? { x: clamp(at.x, w / 2), y: clamp(at.y, h / 2), w, h },
+        name: '',
+        number: 0,
+        link: '',
+        suggestion,
+        locked: suggestion?.kind === 'sent',
+    };
+    session.faces.push(face);
     return session.faces[session.faces.length - 1];
 }
 

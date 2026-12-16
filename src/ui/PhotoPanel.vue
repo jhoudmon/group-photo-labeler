@@ -2,7 +2,7 @@
 // Panneau de droite : titre, date et lieu de la photo, puis la liste des visages (recherche, filtre « sans nom »).
 // En consultation (`readOnly`) : titre, date et lieu affichés sans champ de saisie, pas de détection
 import { computed, ref } from 'vue';
-import { changed, dateValue, session } from '../state/session';
+import { changed, dateValue, photoFaces, session } from '../state/session';
 import { formatDateLong } from '../domain/date';
 import { normalize } from '../domain/names';
 import { DETECTION_NOTICE, online } from '../online';
@@ -13,8 +13,8 @@ const emit = defineEmits<{ pick: [id: number]; hover: [id: number | undefined]; 
 const search = ref('');
 const onlyUnnamed = ref(false);
 
-const sorted = computed(() => [...session.faces].sort((a, b) => a.number - b.number));
-const unnamedCount = computed(() => session.faces.filter(f => !f.name).length);
+const sorted = computed(() => [...photoFaces()].sort((a, b) => a.number - b.number));
+const unnamedCount = computed(() => photoFaces().filter(f => !f.name).length);
 
 const listed = computed(() => {
     const q = normalize(search.value);
@@ -91,13 +91,13 @@ const dateError = computed(() => {
 
     <section class="faces">
       <div class="faces-head">
-        <h2>Visages · {{ session.faces.length }}</h2>
+        <h2>Visages · {{ photoFaces().length }}</h2>
         <span v-if="unnamedCount > 0" class="count">{{ unnamedCount }} sans nom</span>
       </div>
       <label for="cherche" class="hidden">Rechercher un nom ou un numéro</label>
       <input id="cherche" v-model="search" type="search" placeholder="Rechercher un nom ou un numéro">
       <div class="filter" role="group" aria-label="Filtre">
-        <button type="button" :aria-pressed="!onlyUnnamed" @click="onlyUnnamed = false">Tous · {{ session.faces.length }}</button>
+        <button type="button" :aria-pressed="!onlyUnnamed" @click="onlyUnnamed = false">Tous · {{ photoFaces().length }}</button>
         <button type="button" :aria-pressed="onlyUnnamed" @click="onlyUnnamed = true">Sans nom · {{ unnamedCount }}</button>
       </div>
       <ul class="list">
@@ -112,8 +112,8 @@ const dateError = computed(() => {
             <svg v-if="face.link" role="img" aria-label="Avec lien" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="link"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" /></svg>
           </button>
         </li>
-        <li v-if="session.faces.length === 0 && readOnly" class="empty">Aucun visage.</li>
-        <li v-else-if="session.faces.length === 0" class="empty">
+        <li v-if="photoFaces().length === 0 && readOnly" class="empty">Aucun visage.</li>
+        <li v-else-if="photoFaces().length === 0" class="empty">
           <p>Aucun visage. Cliquez sur un visage de la photo pour l’ajouter, ou laissez l’outil les chercher.</p>
           <button v-if="!detecting" type="button" class="detect" :title="online ? DETECTION_NOTICE : undefined" @click="emit('detect')">
             Détecter les visages
